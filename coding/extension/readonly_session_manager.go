@@ -45,6 +45,9 @@ type ContextEditReplacement = sessionentry.ContextEditReplacement
 // parameter object of the command context's newSession.
 type SessionManagerNewSessionOptions = sessionentry.NewSessionOptions
 
+// SessionMessageEntry is one message of the conversation (session-manager.ts SessionMessageEntry).
+type SessionMessageEntry = sessionentry.MessageEntry
+
 // UsageEntry is model-attributed usage that does not enter model context (session-manager.ts UsageEntry).
 type UsageEntry = sessionentry.UsageEntry
 

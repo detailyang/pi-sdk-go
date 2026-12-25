@@ -840,7 +840,8 @@ func (m *InteractiveMode) releaseGrammarLoadHold() {
 // upstream: packages/coding-agent/src/modes/interactive/interactive-mode.ts:1158-1163 (checkForNewPiVersion(...).then)
 func (m *InteractiveMode) startVersionCheck() {
 	// pig divergence (D39): the check reads the standalone binary's update manifest; Pi asks the package manager's version API.
-	if m.opts.BinaryUpdateChecker == nil {
+	// pig additive (D671): an embedded session has no binary of its own to update.
+	if m.opts.BinaryUpdateChecker == nil || m.opts.Embedding != nil {
 		return
 	}
 	//portlint:allow asyncorder Pi's checkForNewPiVersion(...).then is unawaited (interactive-mode.ts:1158-1163); its only ordering point is the UI loop postUITask queues to
