@@ -148,14 +148,15 @@ func rpcAgentEvent(event agent.AgentEvent) ([]any, error) {
 		if event.Intent != "" {
 			obj = append(obj, rpcField{"intent", event.Intent})
 		}
-		return []any{obj}, nil
+		return []any{withParentToolCallID(obj, event.ParentToolCallID)}, nil
 	case agent.ToolExecutionUpdateEvent:
 		// The partial result is the object the tool passed to onUpdate (agent-loop.ts:778-786): shell startup has no content blocks and no details (bash.ts:321-323), output snapshots a text block and details (bash.ts:270-276), codemode no blocks and details (codemode/execute.ts:235).
 		partial, err := rpcToolResult(event.PartialResult)
 		if err != nil {
 			return nil, fmt.Errorf("tool_execution_update partialResult: %w", err)
 		}
-		return []any{rpcObject{{"type", "tool_execution_update"}, {"toolCallId", event.ToolCallID}, {"toolName", event.ToolName}, {"args", json.RawMessage(event.Args)}, {"partialResult", partial}}}, nil
+		update := rpcObject{{"type", "tool_execution_update"}, {"toolCallId", event.ToolCallID}, {"toolName", event.ToolName}, {"args", json.RawMessage(event.Args)}, {"partialResult", partial}}
+		return []any{withParentToolCallID(update, event.ParentToolCallID)}, nil
 	case agent.ToolExecutionEndEvent:
 		result, err := rpcToolResult(event.Result)
 		if err != nil {
@@ -165,10 +166,18 @@ func rpcAgentEvent(event agent.AgentEvent) ([]any, error) {
 		if event.DurationMs != nil {
 			end = append(end, rpcField{"durationMs", *event.DurationMs})
 		}
-		return []any{end}, nil
+		return []any{withParentToolCallID(end, event.ParentToolCallID)}, nil
 	default:
 		return nil, fmt.Errorf("unsupported agent event %T", event)
 	}
+}
+
+// withParentToolCallID adds the call that made a nested one, such as a codemode script's. upstream: agent-session.ts:182-189 (WithParentToolCallId)
+func withParentToolCallID(event rpcObject, parent string) rpcObject {
+	if parent == "" {
+		return event
+	}
+	return append(event, rpcField{"parentToolCallId", parent})
 }
 
 // rpcToolResult writes the AgentToolResult of tool_execution_update and tool_execution_end as Pi does, key by key in the order the object holds them.
