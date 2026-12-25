@@ -10,6 +10,7 @@ import (
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
 	"github.com/Pi-in-Go/PiG/internal/compiledin"
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // registerCodemodeReference makes the codemode extension the one an extension names with createCodemodeExtension(options) in a loader it constructs (internal/compiledin).
@@ -54,3 +55,6 @@ func codemodeEntries(options Options) []Extension {
 func (o *Options) ConfigureCodemode(cacheDir string) {
 	o.Codemode.CacheDir = cacheDir
 }
+
+// setCodemodeSession gives an embedded session codemode workers of its own (pig additive (D671)).
+func (o *Options) setCodemodeSession(session *sessionenv.Session) { o.Codemode.SetSession(session) }

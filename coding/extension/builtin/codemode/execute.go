@@ -53,8 +53,12 @@ const (
 // set it at runtime. Ports execute.ts maxCodemodeWorkers: `Number.isInteger(value) && value > 0` over `Number(process.env.X)`, which reads
 // the empty string as 0 and an unset variable as NaN.
 func maxCodemodeWorkers() float64 {
+	return parseMaxCodemodeWorkers(os.Getenv("PI_CODEMODE_MAX_WORKERS"))
+}
+
+func parseMaxCodemodeWorkers(text string) float64 {
 	//perf:ok Pi reads the variable per call so SDK hosts can change it at runtime; this runs once per script start and admission pass, not per event
-	value := jsnumber.Parse(os.Getenv("PI_CODEMODE_MAX_WORKERS"))
+	value := jsnumber.Parse(text)
 	if value > 0 && value == math.Trunc(value) && !math.IsInf(value, 0) {
 		return value
 	}
@@ -74,6 +78,8 @@ type workerAdmission struct {
 	active int
 	// waiters are the scripts waiting for a slot, in arrival order.
 	waiters []*workerWaiter
+	// limit is how many VMs may live at once, read on every admission pass.
+	limit func() float64
 	// idle broadcasts, with mu held, when the last live VM has exited.
 	idle *sync.Cond
 }
@@ -85,7 +91,7 @@ type workerWaiter struct {
 }
 
 func newWorkerAdmission() *workerAdmission {
-	a := &workerAdmission{}
+	a := &workerAdmission{limit: maxCodemodeWorkers}
 	a.idle = sync.NewCond(&a.mu)
 	return a
 }
@@ -141,7 +147,7 @@ func (a *workerAdmission) reserve(ctx context.Context, timeout time.Duration) (r
 
 // admit gives free slots to waiting scripts in arrival order. The caller holds mu.
 func (a *workerAdmission) admit() {
-	for len(a.waiters) > 0 && float64(a.active) < maxCodemodeWorkers() {
+	for len(a.waiters) > 0 && float64(a.active) < a.limit() {
 		w := a.waiters[0]
 		a.waiters = slices.Delete(a.waiters, 0, 1)
 		a.active++
@@ -727,7 +733,7 @@ func Execute(ctx context.Context, toolCallID string, params json.RawMessage, onU
 	if limit := parsed.Options.TimeoutMs; limit != nil && *limit < workerWait.Milliseconds() {
 		wait = time.Duration(*limit) * time.Millisecond
 	}
-	release, admission := codemodeWorkers.reserve(ctx, wait)
+	release, admission := options.workerAdmission().reserve(ctx, wait)
 	waitedMs := float64(time.Since(waitStartedAt)) / float64(time.Millisecond)
 	if admission != workerReserved {
 		return run.workerUnavailable(ctx, admission, deadline, startedAt), nil
@@ -840,7 +846,7 @@ func (r *run) workerUnavailable(ctx context.Context, admission workerOutcome, de
 	case deadline <= float64(workerWait/time.Millisecond):
 		failure = "Script timed out: Execution timed out after " + jsnumber.String(deadline) + " ms while waiting for a free codemode worker"
 	default:
-		failure = fmt.Sprintf("No codemode worker became free within %d seconds. All %s workers, shared by every session in this process, are held by other scripts. Retry after they finish.", workerWait/time.Second, jsnumber.String(maxCodemodeWorkers()))
+		failure = fmt.Sprintf("No codemode worker became free within %d seconds. All %s workers, shared by every session in this process, are held by other scripts. Retry after they finish.", workerWait/time.Second, jsnumber.String(r.options.workerAdmission().limit()))
 	}
 	waited := jsstring.ToFixed(time.Since(startedAt).Seconds(), 1)
 	return agent.AgentToolResult{

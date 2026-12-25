@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // PathPrefix starts the path of a built-in extension, as in `builtin:codemode`.
@@ -34,6 +35,13 @@ type Options struct {
 	Codemode CodemodeOptions
 	// Mcp configures the MCP extension (unused when built with the `pig_strip_mcp` tag).
 	Mcp McpOptions
+}
+
+// SetSession makes the built-ins serve one embedded session, with its environment and limits; nil is the process.
+// pig additive (D671).
+func (o *Options) SetSession(session *sessionenv.Session) {
+	o.setCodemodeSession(session)
+	o.setMcpSession(session)
 }
 
 // All lists the built-in extensions in upstream's order, then PiG's own `pig-login`. A stripped built-in has no row.

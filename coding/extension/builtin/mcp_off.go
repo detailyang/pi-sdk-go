@@ -23,4 +23,4 @@ func (o *Options) ConfigureMcp(string, string, func(string), ...func(string) err
 
 // SetSession does nothing: this build has no MCP extension.
 // pig additive (D671).
-func (o *Options) SetSession(*sessionenv.Session) {}
+func (o *Options) setMcpSession(*sessionenv.Session) {}

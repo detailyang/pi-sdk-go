@@ -28,9 +28,8 @@ func mcpEntries(options Options) []Extension {
 // RefuseMcpConfigFiles makes the MCP extension start no server from `mcp.json` and report message instead. An empty message accepts them.
 func (o *Options) RefuseMcpConfigFiles(message string) { o.Mcp.RefuseConfigFiles = message }
 
-// SetSession makes the MCP servers run with the environment of an embedded session; nil is the process.
-// pig additive (D671).
-func (o *Options) SetSession(session *sessionenv.Session) { o.Mcp.Session = session }
+// setMcpSession makes the MCP servers run with the environment of an embedded session (pig additive (D671)).
+func (o *Options) setMcpSession(session *sessionenv.Session) { o.Mcp.Session = session }
 
 // ConfigureMcp sets where the MCP extension reads `mcp.json` and keeps its credentials and log (the agent directory and the
 // per-project configuration directory name), how it opens an OAuth authorization URL, and, when given, how it copies one.

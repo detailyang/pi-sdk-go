@@ -2616,3 +2616,25 @@ Locked by: `TestPiShimArguments`, `TestPiShimNestedLifetime`, `TestPiShimRefuses
 Remove when: upstream extensions can select a subagent executable without relying on the command name `pi`.
 
 SCRUTINIZED:approved 2026-12-21 text-sha256:0582a5dcba2eb0e9 for implementation in Checkpoint 12. Record pending owner review.
+
+## D671 Sessions inside an embedding program
+
+Summary: a Go program can run many RPC and interactive sessions in its own process, each with its own environment, child processes and terminal.
+
+Audience: author
+
+Stock disposition: inert capability. The `pig` command does not use it and behaves as before.
+
+What: `cli.RunEmbeddedRPC` serves one `--mode rpc` session over a reader and a writer, and `cli.RunEmbeddedTerminal` runs one interactive session on a pseudo-terminal. Neither exits the process, installs a signal handler, or changes the process's environment or standard streams. The environment of a session is a value (`sessionenv.Session`) that its credentials, shells, MCP servers and extension hosts read, and the end of a session kills only the shells it started. Codemode workers are limited per session. A panic on a session's own goroutines or in a provider stream ends as that session's error. `cli.SetupEmbedding` sets the choices that stay process-wide: the configuration root, Pi's directory names, the agent directory and the terminal description.
+
+Limits: caches, the HTTP dispatcher with its proxy and idle timeout, and the results of `!command` configuration values are shared by all sessions. A panic on a goroutine that nothing recovers still ends the program.
+
+Why: Pi runs one session per process, so its environment, its exit and its signal handlers belong to that session. A program that hosts many sessions cannot give them up.
+
+Call-site markers: `coding/cli/embed.go` (`RunEmbeddedRPC`, `RunEmbeddedTerminal`, `SetupEmbedding`), `internal/sessionenv/sessionenv.go` (`Session`), `internal/codingagent/interactive_embedded.go`, `tui/terminal_embedded.go`.
+
+Locked by: `TestEmbeddedSessionsAreIsolated`, `TestEmbeddedSessionResumesItsTranscript`, `TestEndingAnEmbeddedSessionKillsOnlyItsShells`, `TestEmbeddedSessionContainsAFactoryPanic`, `TestEmbeddedTerminalsAreIsolated`, `TestEndingAnEmbeddedTerminal` (`coding/cli`), `TestSessionKillLeavesOtherSessionsShells` (`internal/codingagent/tools`), `TestEmbeddedSessionsHaveTheirOwnWorkers` (`coding/extension/builtin/codemode`).
+
+Remove when: upstream offers an SDK entry point that runs RPC and interactive sessions with an environment per session.
+
+Review: pending. The owner has not approved this record.

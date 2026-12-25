@@ -12,6 +12,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // Options configures the extension.
@@ -53,6 +54,28 @@ type Options struct {
 	// DisableModels leaves `models` out of the tool [Extension] registers. Upstream's createCodemodeExtension serves it
 	// unless its `models` option is false (index.ts `options.models ?? true`).
 	DisableModels bool
+	// workers admits the scripts of one embedded session; nil is the admission of the process.
+	workers *workerAdmission
+}
+
+// SetSession gives an embedded session a worker limit of its own, as Pi's process per session has; nil is the process.
+// pig additive (D671).
+func (o *Options) SetSession(session *sessionenv.Session) {
+	if session == nil {
+		return
+	}
+	o.workers = newWorkerAdmission()
+	o.workers.limit = func() float64 {
+		text, _ := session.Lookup("PI_CODEMODE_MAX_WORKERS")
+		return parseMaxCodemodeWorkers(text)
+	}
+}
+
+func (o *Options) workerAdmission() *workerAdmission {
+	if o.workers != nil {
+		return o.workers
+	}
+	return codemodeWorkers
 }
 
 // Mode is how the tool presents tools that are both declared and callable from scripts.

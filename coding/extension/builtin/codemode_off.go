@@ -4,6 +4,7 @@ package builtin
 
 import (
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // pig additive (D92): a build without codemode records it as stripped, so `builtin:codemode` is filtered out silently.
@@ -19,3 +20,5 @@ func codemodeEntries(Options) []Extension { return nil }
 func (o *Options) ConfigureCodemode(string) {}
 
 func registerCodemodeReference() {}
+
+func (o *Options) setCodemodeSession(*sessionenv.Session) {}
