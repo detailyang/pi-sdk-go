@@ -276,7 +276,7 @@ func (r *ModelRegistry) ExtensionProviderAuthStatus(providerID string) ai.AuthSt
 	if value != "" {
 		return configuredRequestAuthStatus(value, fromExtension)
 	}
-	return envAuthStatus(providerID)
+	return envAuthStatus(providerID, r.env)
 }
 
 // configuredRequestAuthStatus mirrors upstream provider-composer.ts

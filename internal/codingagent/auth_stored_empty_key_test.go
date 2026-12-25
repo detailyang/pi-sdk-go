@@ -91,11 +91,11 @@ func TestEnvAndModelsJSONAuthFollowPisCheckProviderAuth(t *testing.T) {
 	}
 	t.Setenv("CLOUDFLARE_API_KEY", "k")
 	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "a")
-	if hasEnvAuth("cloudflare-ai-gateway") {
+	if hasEnvAuth("cloudflare-ai-gateway", nil) {
 		t.Error("cloudflare-ai-gateway without CLOUDFLARE_GATEWAY_ID counts as env auth")
 	}
 	t.Setenv("CLOUDFLARE_GATEWAY_ID", "g")
-	if !hasEnvAuth("cloudflare-ai-gateway") {
+	if !hasEnvAuth("cloudflare-ai-gateway", nil) {
 		t.Error("cloudflare-ai-gateway with key, account and gateway does not count as env auth")
 	}
 

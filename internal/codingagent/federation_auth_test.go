@@ -27,21 +27,21 @@ func completeFederationEnv() map[string]string {
 // providers/anthropic.ts:47-69 (0.99.2): the three federation variables alone configure the anthropic provider; any one missing does not.
 func TestHasEnvAuthAnthropicFederation(t *testing.T) {
 	useFederationEnv(t, completeFederationEnv())
-	if !hasEnvAuth("anthropic") {
-		t.Error("hasEnvAuth(anthropic) = false with the federation variables set")
+	if !hasEnvAuth("anthropic", nil) {
+		t.Error("hasEnvAuth(anthropic, nil) = false with the federation variables set")
 	}
-	if hasEnvAuth("openai") {
-		t.Error("hasEnvAuth(openai) = true: federation configures the anthropic provider only")
+	if hasEnvAuth("openai", nil) {
+		t.Error("hasEnvAuth(openai, nil) = true: federation configures the anthropic provider only")
 	}
-	if got := resolveAPIKeyFromEnv("anthropic"); got != "" {
-		t.Errorf("resolveAPIKeyFromEnv(anthropic) = %q: federation resolves no API key", got)
+	if got := resolveAPIKeyFromEnv("anthropic", nil); got != "" {
+		t.Errorf("resolveAPIKeyFromEnv(anthropic, nil) = %q: federation resolves no API key", got)
 	}
 	for missing := range completeFederationEnv() {
 		partial := completeFederationEnv()
 		delete(partial, missing)
 		useFederationEnv(t, partial)
-		if hasEnvAuth("anthropic") {
-			t.Errorf("hasEnvAuth(anthropic) = true without %s", missing)
+		if hasEnvAuth("anthropic", nil) {
+			t.Errorf("hasEnvAuth(anthropic, nil) = true without %s", missing)
 		}
 	}
 }

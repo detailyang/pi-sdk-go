@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // sessionVariables are the variables upstream's bash tool controls.
@@ -25,7 +26,11 @@ const sessionGuideline = "You can inspect PI_* environment variables for current
 // binDir leaves PATH unchanged.
 // Ports packages/coding-agent/src/utils/shell.ts
 func GetShellEnv(binDir string) []string {
-	env := nodespawn.ProcessEnv()
+	return shellEnvWithBin(nodespawn.ProcessEnv(), binDir)
+}
+
+// shellEnvWithBin is GetShellEnv over env, which it may modify.
+func shellEnvWithBin(env []string, binDir string) []string {
 	if binDir == "" {
 		return env
 	}
@@ -55,7 +60,8 @@ func GetShellEnv(binDir string) []string {
 // inherited session variables, so a nested pig never sees its parent's values,
 // then adds the current session's values when expose is set.
 func sessionEnvironment(ctx context.Context, expose bool, binDir string) []string {
-	base := GetShellEnv(binDir)
+	// pig additive (D671): an embedded session has its own environment.
+	base := shellEnvWithBin(sessionenv.Environ(ctx), binDir)
 	env := make([]string, 0, len(base)+len(sessionVariables))
 	for _, kv := range base {
 		if name, _, _ := strings.Cut(kv, "="); !slices.Contains(sessionVariables, name) {

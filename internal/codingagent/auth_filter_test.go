@@ -240,8 +240,8 @@ func TestAuthenticatedProviders_AdditionalEnvProviders_AreDetected(t *testing.T)
 		{provider: "cloudflare-ai-gateway", want: "sk-cloudflare"},
 	}
 	for _, tc := range cases {
-		if got := resolveAPIKeyFromEnv(tc.provider); got != tc.want {
-			t.Fatalf("resolveAPIKeyFromEnv(%q) = %q, want %q", tc.provider, got, tc.want)
+		if got := resolveAPIKeyFromEnv(tc.provider, nil); got != tc.want {
+			t.Fatalf("resolveAPIKeyFromEnv(%q, nil) = %q, want %q", tc.provider, got, tc.want)
 		}
 		if !registry.HasAnyKey(tc.provider) {
 			t.Fatalf("expected HasAnyKey(%q)=true", tc.provider)

@@ -75,7 +75,7 @@ func AuthenticatedProviders(agentDir string) map[string]bool {
 func envOnlyAuthenticated() map[string]bool {
 	out := make(map[string]bool)
 	for providerID := range ReachableProviders() {
-		if hasEnvAuth(providerID) {
+		if hasEnvAuth(providerID, nil) {
 			out[providerID] = true
 		}
 	}

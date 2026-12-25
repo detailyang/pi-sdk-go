@@ -24,10 +24,10 @@ func TestAnthropicEnvAuthResolution(t *testing.T) {
 			for name, value := range tc.env {
 				t.Setenv(name, value)
 			}
-			if got := resolveAPIKeyFromEnv("anthropic"); got != tc.apiKey {
+			if got := resolveAPIKeyFromEnv("anthropic", nil); got != tc.apiKey {
 				t.Errorf("resolveAPIKeyFromEnv = %q, want %q", got, tc.apiKey)
 			}
-			if !hasEnvAuth("anthropic") {
+			if !hasEnvAuth("anthropic", nil) {
 				t.Error("hasEnvAuth = false, want true")
 			}
 			dir := t.TempDir()
@@ -49,7 +49,7 @@ func TestAnthropicEnvAuthResolution(t *testing.T) {
 func TestAnthropicEnvAuthAbsent(t *testing.T) {
 	clearAllAuthEnv(t)
 	t.Setenv("HOME", t.TempDir())
-	if hasEnvAuth("anthropic") {
+	if hasEnvAuth("anthropic", nil) {
 		t.Error("hasEnvAuth = true with no Anthropic env")
 	}
 	if AuthenticatedProviders(t.TempDir())["anthropic"] {

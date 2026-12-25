@@ -129,5 +129,5 @@ func (r *ModelRegistry) resolveRadiusAPIKey(providerID string, stored *ai.Creden
 		}
 	}
 	// Every Radius gateway provider resolves RADIUS_API_KEY.
-	return ai.GetEnvAPIKey(RadiusProviderID, nil), nil
+	return ai.GetEnvAPIKey(RadiusProviderID, r.env), nil
 }

@@ -75,6 +75,23 @@ type AuthContext struct {
 	FileExists func(path string) bool
 }
 
+// ProviderAuthContextFor is [DefaultProviderAuthContext] with env read before the process environment; nil env is the default context.
+// pig additive (D671): an embedded session has its own environment.
+func ProviderAuthContextFor(env ProviderEnv) AuthContext {
+	base := DefaultProviderAuthContext()
+	if len(env) == 0 {
+		return base
+	}
+	process := base.Env
+	base.Env = func(name string) (string, bool) {
+		if value, ok := env[name]; ok {
+			return value, trimJSWhitespace(value) != ""
+		}
+		return process(name)
+	}
+	return base
+}
+
 // DefaultProviderAuthContext reads process environment variables and checks files on disk. It treats ECMAScript-trimmed empty values as absent without trimming nonblank values. Mirrors upstream defaultProviderAuthContext.
 func DefaultProviderAuthContext() AuthContext {
 	return AuthContext{

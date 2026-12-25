@@ -196,8 +196,8 @@ func TestModelRegistry_ResolveAPIKeyFromEnv_AdditionalProviders(t *testing.T) {
 		{provider: "together", want: "sk-together"},
 	}
 	for _, tc := range cases {
-		if got := resolveAPIKeyFromEnv(tc.provider); got != tc.want {
-			t.Fatalf("resolveAPIKeyFromEnv(%q) = %q, want %q", tc.provider, got, tc.want)
+		if got := resolveAPIKeyFromEnv(tc.provider, nil); got != tc.want {
+			t.Fatalf("resolveAPIKeyFromEnv(%q, nil) = %q, want %q", tc.provider, got, tc.want)
 		}
 	}
 }
@@ -769,7 +769,7 @@ func TestModelRegistryEnvDiscoveryUsesCurrentProviderTable(t *testing.T) {
 	t.Setenv("META_API_KEY", "meta-key")
 	r := NewModelRegistry(t.TempDir())
 	for _, provider := range []string{"github-copilot", "anthropic"} {
-		if got := resolveAPIKeyFromEnv(provider); got != "" {
+		if got := resolveAPIKeyFromEnv(provider, nil); got != "" {
 			t.Fatalf("%s resolved a non-API-key token: %q", provider, got)
 		}
 	}

@@ -353,6 +353,8 @@ func (compat *providerCompat) UnmarshalJSON(data []byte) error {
 // ModelRegistry resolves model configurations from models.json and environment.
 // Mirrors upstream model-registry.ts.
 type ModelRegistry struct {
+	// env is the environment of an embedded session (pig additive (D671)); nil is the process environment. It is set before the registry is shared.
+	env        map[string]string
 	mu         sync.RWMutex
 	agentDir   string
 	modelsPath *string
@@ -730,8 +732,8 @@ func (r *ModelRegistry) resolveLocked(providerID, modelID string) (ModelEntry, b
 			return entry, true, false
 		}
 	}
-	if hasEnvAuth(providerID) {
-		return ModelEntry{ProviderID: providerID, ModelID: modelID, APIKey: resolveAPIKeyFromEnv(providerID)}, true, false
+	if hasEnvAuth(providerID, r.env) {
+		return ModelEntry{ProviderID: providerID, ModelID: modelID, APIKey: resolveAPIKeyFromEnv(providerID, r.env)}, true, false
 	}
 	return ModelEntry{}, false, false
 }
@@ -855,7 +857,7 @@ func (r *ModelRegistry) layerCatalogEntry(providerID, modelID string, entry Mode
 	entry.Headers = r.composeRequestHeadersLocked(entry.ModelHeaders, providerID, modelID, configured, dynamic)
 	entry.Env = r.providerEnv(providerID)
 	if entry.APIKey == "" {
-		entry.APIKey = resolveAPIKeyFromEnv(providerID)
+		entry.APIKey = resolveAPIKeyFromEnv(providerID, r.env)
 	}
 	return entry
 }
@@ -921,7 +923,7 @@ func (r *ModelRegistry) resolveGeneratedModelLocked(entry ModelEntry, provider p
 	entry.AuthHeader = provider.AuthHeader != nil && *provider.AuthHeader
 	entry.APIKey = configvalue.Resolve(provider.APIKey, r.providerEnv(entry.ProviderID))
 	if entry.APIKey == "" {
-		entry.APIKey = resolveAPIKeyFromEnv(entry.ProviderID)
+		entry.APIKey = resolveAPIKeyFromEnv(entry.ProviderID, r.env)
 	}
 	for _, definition := range provider.Models {
 		if definition.ID != entry.ModelID {
@@ -1349,13 +1351,13 @@ func (r *ModelRegistry) providerEnv(providerID string) map[string]string {
 // providerEnvIn is providerEnv with its credential read made in ctx's operation.
 func (r *ModelRegistry) providerEnvIn(ctx context.Context, providerID string) map[string]string {
 	if r.credentialStore == nil {
-		return nil
+		return r.env
 	}
 	env, err := ai.CredentialStoreProviderEnv(ctx, r.credentialStore, providerID)
 	if err != nil {
-		return nil
+		return r.env
 	}
-	return env
+	return ai.MergeProviderEnv(r.env, env)
 }
 
 // modelRefreshResult reports whether a model configuration refresh published.
@@ -1738,7 +1740,7 @@ func (r *ModelRegistry) GetProviderAuthStatus(providerID string) ai.AuthStatus {
 	}
 	if fallback.Source == "" && providerID == "anthropic" {
 		// The store's env discovery lists API-key variables only; federation is the resolver's last source.
-		return envAuthStatus(providerID)
+		return envAuthStatus(providerID, r.env)
 	}
 	return fallback
 }
@@ -1828,13 +1830,13 @@ func (r *ModelRegistry) checkProviderAuth(ctx context.Context, providerID string
 	}
 	auth, err := ai.BuiltinProviderAuth(providerID)
 	if err != nil {
-		return hasEnvAuth(providerID) || (credential != nil && credential.Key != "")
+		return hasEnvAuth(providerID, r.env) || (credential != nil && credential.Key != "")
 	}
 	store := r.credentialStore
 	if store == nil {
 		store = noStoredCredentials
 	}
-	check, err := ai.CheckProviderAuth(ctx, providerID, auth, store, ai.DefaultProviderAuthContext())
+	check, err := ai.CheckProviderAuth(ctx, providerID, auth, store, r.authContext())
 	return err == nil && check != nil
 }
 
@@ -2181,29 +2183,29 @@ func (r *ModelRegistry) HasAnyKey(providerID string) bool {
 			}
 		}
 	}
-	return hasEnvAuth(providerID)
+	return hasEnvAuth(providerID, r.env)
 }
 
 // hasEnvAuth reports whether the environment configures request auth for providerID: the provider's built-in API-key auth
 // with no stored credential (models.ts:651-674 checkProviderAuth), or an env API key for a provider without built-in auth.
 // The resolvers count ANTHROPIC_AUTH_TOKEN and anthropic workload identity federation although they resolve no API key, and
 // a Cloudflare API key only with its account (and gateway) ids.
-func hasEnvAuth(providerID string) bool {
+func hasEnvAuth(providerID string, env map[string]string) bool {
 	auth, err := ai.BuiltinProviderAuth(providerID)
 	if err != nil {
-		return resolveAPIKeyFromEnv(providerID) != ""
+		return resolveAPIKeyFromEnv(providerID, env) != ""
 	}
-	check, err := ai.CheckProviderAuth(context.Background(), providerID, auth, noStoredCredentials, ai.DefaultProviderAuthContext())
+	check, err := ai.CheckProviderAuth(context.Background(), providerID, auth, noStoredCredentials, ai.ProviderAuthContextFor(env))
 	return err == nil && check != nil
 }
 
 // envAuthStatus is the registry's ambient-credential status for providerID, with the label the provider's auth resolver reports as its source: the first environment variable that holds a credential, or the federation source.
 // upstream: packages/ai/src/providers/anthropic.ts:47-69, packages/coding-agent/src/core/model-runtime.ts:638-648 (getProviderAuthStatus)
-func envAuthStatus(providerID string) ai.AuthStatus {
-	if keys := ai.FindEnvKeys(providerID, nil); len(keys) > 0 {
+func envAuthStatus(providerID string, env map[string]string) ai.AuthStatus {
+	if keys := ai.FindEnvKeys(providerID, env); len(keys) > 0 {
 		return ai.AuthStatus{Configured: true, Source: ai.AuthSourceEnvironment, Label: keys[0]}
 	}
-	if providerID == "anthropic" && ai.AnthropicFederationEnv(nil) != nil {
+	if providerID == "anthropic" && ai.AnthropicFederationEnv(env) != nil {
 		return ai.AuthStatus{Configured: true, Source: ai.AuthSourceEnvironment, Label: ai.AnthropicFederationAuthSource}
 	}
 	return ai.AuthStatus{}
@@ -2211,12 +2213,12 @@ func envAuthStatus(providerID string) ai.AuthStatus {
 
 // resolveAPIKeyFromEnv resolves an API key from the provider's environment
 // variables. Mirrors upstream getEnvApiKey.
-func resolveAPIKeyFromEnv(providerID string) string {
+func resolveAPIKeyFromEnv(providerID string, env map[string]string) string {
 	// The Anthropic provider resolves AUTH_TOKEN as a bearer header, not an API key.
-	if providerID == "anthropic" && os.Getenv(ai.AnthropicAuthTokenEnv) != "" {
+	if providerID == "anthropic" && ai.GetProviderEnvValue(ai.AnthropicAuthTokenEnv, env) != "" {
 		return ""
 	}
-	return ai.GetEnvAPIKey(providerID, nil)
+	return ai.GetEnvAPIKey(providerID, env)
 }
 
 // stripJSONComments removes // line comments and trailing commas from JSON,

@@ -124,7 +124,7 @@ func (r *ModelRegistry) CheckRegistryAuth(ctx context.Context, id string) (*ai.A
 	if !exists {
 		return nil, nil
 	}
-	return ai.CheckProviderAuth(ctx, id, auth, registryCredentials{r}, ai.DefaultProviderAuthContext())
+	return ai.CheckProviderAuth(ctx, id, auth, registryCredentials{r}, r.authContext())
 }
 
 // ResolveRegistryProviderAuth resolves provider credentials only at the request boundary.
@@ -140,7 +140,7 @@ func (r *ModelRegistry) ResolveRegistryProviderAuth(ctx context.Context, id stri
 	if !exists {
 		return nil, nil
 	}
-	return ai.ResolveProviderAuth(ctx, id, auth, registryCredentials{r}, ai.DefaultProviderAuthContext(), options)
+	return ai.ResolveProviderAuth(ctx, id, auth, registryCredentials{r}, r.authContext(), options)
 }
 
 func (r *ModelRegistry) configuredModelHeaders(model *ai.Model) []orderedHeaderEntry {

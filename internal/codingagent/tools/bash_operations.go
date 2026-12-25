@@ -22,6 +22,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/childwait"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // BashOperationsExecOptions, BashOperationsResult and BashOperations are the
@@ -126,7 +127,8 @@ func (o *LocalShellOperations) Exec(ctx context.Context, command, cwd string, op
 	}
 	env := opts.Env
 	if env == nil {
-		env = GetShellEnv(o.BinDir)
+		// pig additive (D671): an embedded session has its own environment.
+		env = shellEnvWithBin(sessionenv.Environ(ctx), o.BinDir)
 	}
 
 	transport := shell.CommandTransport

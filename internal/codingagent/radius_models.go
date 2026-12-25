@@ -331,7 +331,7 @@ func (r *ModelRegistry) radiusHasAuth(ctx context.Context, providerID string) bo
 	if raw, env, ok := r.radiusConfiguredKey(providerID); ok {
 		return configvalue.IsCommandConfigValue(raw) || configvalue.IsConfigValueConfigured(raw, env)
 	}
-	return ai.GetEnvAPIKey(RadiusProviderID, nil) != ""
+	return ai.GetEnvAPIKey(RadiusProviderID, r.env) != ""
 }
 
 // radiusEntries returns the effective models of every Radius provider,
