@@ -103,7 +103,7 @@ func (s *Session) bindExtensionCore(runner *inproc.Runner) {
 		GetModel: func() extension.Model { return s.Model() },
 		IsIdle:   s.IsIdle, HasPendingMessages: s.HasPendingMessages, GetSignal: s.Signal,
 		IsProjectTrusted: s.SettingsManager().IsProjectTrusted,
-		Abort:            s.extensionAbort, Shutdown: s.extensionShutdown(), GetSystemPrompt: s.systemPrompt,
+		Abort:            s.extensionAbort, Shutdown: s.extensionShutdown(), GetSystemPrompt: s.systemPrompt, Compact: s.ExtensionCompact,
 		GetSystemPromptOptions: s.GetSystemPromptOptions,
 		GetAllTools:            s.GetAllTools, GetActiveTools: s.ActiveToolNames,
 		SetActiveTools: s.SetActiveToolsByName, RefreshTools: s.RefreshTools, GetScopedModels: s.ScopedModels,

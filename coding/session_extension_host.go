@@ -122,6 +122,14 @@ func ExtensionHostSessionActions(current func() *Session, stage func() *Extensio
 				sess.RequestAbort()
 			}
 		},
+		// upstream: agent-session.ts:3369-3379 binds compact to the session in every mode.
+		Compact: func(options *extension.CompactOptions) {
+			if sess := current(); sess != nil {
+				sess.ExtensionCompact(options)
+			} else if options != nil && options.OnError != nil {
+				options.OnError(ErrSessionNotReady)
+			}
+		},
 		HasPendingMessages: func() bool {
 			sess := current()
 			return sess != nil && sess.HasPendingMessages()
@@ -214,6 +222,7 @@ func BindSessionExtensionActions(runner *inproc.Runner, bridge *subprocess.UIBri
 		contextActions.IsIdle = sessionContext.IsIdle
 		contextActions.GetSignal = sessionContext.GetSignal
 		contextActions.Abort = sessionContext.Abort
+		contextActions.Compact = sessionContext.Compact
 		contextActions.HasPendingMessages = sessionContext.HasPendingMessages
 		contextActions.GetScopedModels = sessionContext.GetScopedModels
 		contextActions.GetContextUsage = sessionContext.GetContextUsage

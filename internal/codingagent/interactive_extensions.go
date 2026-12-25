@@ -26,11 +26,11 @@ import (
 )
 
 func (m *InteractiveMode) deliverUserMessage(content any, deliverAs extension.DeliverAs) error {
-	return m.deliverUserMessageAfter(content, deliverAs, nil)
+	return m.deliverUserMessageAfter(content, deliverAs, false, nil)
 }
 
 // deliverUserMessageAfter is deliverUserMessage for a send whose caller asked to make the refusal's report when the sending code's run ends (subprocess.SendUserMessageOptions.AfterRun).
-func (m *InteractiveMode) deliverUserMessageAfter(content any, deliverAs extension.DeliverAs, after func(report func())) error {
+func (m *InteractiveMode) deliverUserMessageAfter(content any, deliverAs extension.DeliverAs, expand bool, after func(report func())) error {
 	parsed, err := subprocessUserContent(content)
 	if err != nil {
 		return fmt.Errorf("sendUserMessage: %w", err)
@@ -62,6 +62,13 @@ func (m *InteractiveMode) deliverUserMessageAfter(content any, deliverAs extensi
 		return fmt.Errorf("unsupported deliverAs %q", deliverAs)
 	}
 
+	// upstream: agent-session.ts prompt() runs an extension command before it looks at the run, when sendUserMessage asked for expansion.
+	if name, args, _ := strings.Cut(strings.TrimPrefix(text, "/"), " "); expand && strings.HasPrefix(text, "/") && m.newRunner != nil {
+		if _, ok := m.newRunner.Command(name); ok {
+			return m.postToMain(m.runCtx, func() { m.startExtensionCommand(m.newRunner, name, args) })
+		}
+	}
+
 	// Host callbacks may run off the main loop. Marshal onto the UI task queue,
 	// where TUI/session mutation is safe.
 	//
@@ -79,11 +86,11 @@ func (m *InteractiveMode) deliverUserMessageAfter(content any, deliverAs extensi
 		if m.agent == nil {
 			return
 		}
-		// Upstream sendUserMessage is prompt() with source "extension" and
-		// no command dispatch or template expansion. A run that started
+		// Upstream sendUserMessage is prompt() with source "extension", which
+		// expands templates only when the extension asked for it. A run that started
 		// after the check above receives an unspecified delivery as a
 		// follow-up.
-		m.promptUserInput(m.runCtx, text, images, deliverAs != extension.DeliverAsSteer, extension.InputSourceExtension, false)
+		m.promptUserInput(m.runCtx, text, images, deliverAs != extension.DeliverAsSteer, extension.InputSourceExtension, expand)
 	})
 }
 
@@ -100,6 +107,19 @@ func (m *InteractiveMode) extensionAbort() {
 		m.abortRun(m.runCtx)
 		return nil
 	})
+}
+
+// extensionCompact is an extension's ctx.compact(). The Session starts and owns the compaction and reports through the extension's callbacks; without
+// callbacks the outcome is dropped.
+// upstream: agent-session.ts:3369-3379
+func (m *InteractiveMode) extensionCompact(opts *extension.CompactOptions) {
+	if m.opts.SessionHandle != nil {
+		m.opts.SessionHandle.ExtensionCompact(opts)
+		return
+	}
+	if opts != nil && opts.OnError != nil {
+		opts.OnError(errors.New("compaction is not available"))
+	}
 }
 
 // activeBuiltinToolNames returns the names of built-in tools that are
@@ -250,6 +270,7 @@ func (m *InteractiveMode) wireInprocContextActions() {
 		HasPendingMessages: m.extensionHasPendingMessages,
 		Abort:              m.extensionAbort,
 		Shutdown:           m.requestExtensionShutdown,
+		Compact:            m.extensionCompact,
 		GetContextUsage:    m.extensionContextUsage,
 		GetSystemPrompt: func() string {
 			return m.currentSystemPrompt()
@@ -269,11 +290,10 @@ func (m *InteractiveMode) wireInprocContextActions() {
 				return m.opts.SettingsManager.ExtensionSettings()
 			},
 			SendUserMessage: func(content any, opts *extension.SendUserMessageOptions) error {
-				var deliverAs extension.DeliverAs
-				if opts != nil {
-					deliverAs = opts.DeliverAs
+				if opts == nil {
+					opts = &extension.SendUserMessageOptions{}
 				}
-				return m.deliverUserMessage(content, deliverAs)
+				return m.deliverUserMessageAfter(content, opts.DeliverAs, opts.ExpandPromptTemplates != nil && *opts.ExpandPromptTemplates, nil)
 			},
 			// upstream: agent-session.ts:3416-3426 (_bindExtensionCore sendMessage). The routing is the one the wire sendMessage action runs.
 			SendMessage: func(msg extension.CustomMessageRef, opts *extension.SendMessageOptions) error {
@@ -628,14 +648,7 @@ func (m *InteractiveMode) wireSubprocessHostCallbacks() func() {
 	b.SetHostAction("reload", m.reloadFromExtension)
 	b.SetHostAction("compact", func(ctx context.Context, opts *extension.CompactOptions) {
 		extension.CallInitiated(ctx)
-		// upstream: agent-session.ts:3369-3379. The Session starts and owns the compaction and reports through the extension's callbacks; without callbacks the outcome is dropped.
-		if m.opts.SessionHandle != nil {
-			m.opts.SessionHandle.ExtensionCompact(opts)
-			return
-		}
-		if opts != nil && opts.OnError != nil {
-			opts.OnError(errors.New("compaction is not available"))
-		}
+		m.extensionCompact(opts)
 	})
 	b.SetHostAction(subprocess.CallSetModel, func(ctx context.Context, object *ai.Model) (bool, error) {
 		m.invalidatePostLoginSelection()
@@ -727,11 +740,14 @@ func (m *InteractiveMode) wireSubprocessHostCallbacks() func() {
 		return nil
 	})
 	b.SetHostAction("sendUserMessage", func(content any, opts subprocess.SendUserMessageOptions) error {
-		deliver := func() { _ = m.deliverUserMessageAfter(content, extension.DeliverAs(opts.DeliverAs), opts.AfterRun) }
+		expand := opts.ExpandPromptTemplates != nil && *opts.ExpandPromptTemplates
+		deliver := func() {
+			_ = m.deliverUserMessageAfter(content, extension.DeliverAs(opts.DeliverAs), expand, opts.AfterRun)
+		}
 		if m.deferSettledAction(deliver) {
 			return nil
 		}
-		return m.deliverUserMessageAfter(content, extension.DeliverAs(opts.DeliverAs), opts.AfterRun)
+		return m.deliverUserMessageAfter(content, extension.DeliverAs(opts.DeliverAs), expand, opts.AfterRun)
 	})
 	BindAppendEntryAction(b, func() (*Session, error) {
 		if m.currentSession() == nil {
