@@ -40,11 +40,25 @@ type CatalogRefreshResult struct {
 
 // ModelNetworkEnabled mirrors ModelRuntime.modelNetworkEnabled
 // (PI_OFFLINE === undefined). PIG_OFFLINE is Pig's product-neutral alias.
-func ModelNetworkEnabled() bool {
-	if _, set := os.LookupEnv("PI_OFFLINE"); set {
+func ModelNetworkEnabled() bool { return modelNetworkEnabled(os.LookupEnv) }
+
+// ModelNetworkEnabled is [ModelNetworkEnabled] for the environment of the registry.
+// pig additive (D671).
+func (r *ModelRegistry) ModelNetworkEnabled() bool {
+	return modelNetworkEnabled(func(name string) (string, bool) {
+		if value, ok := r.env[name]; ok {
+			return value, true
+		}
+		return os.LookupEnv(name)
+	})
+}
+
+func modelNetworkEnabled(lookup func(string) (string, bool)) bool {
+	if _, set := lookup("PI_OFFLINE"); set {
 		return false
 	}
-	value := strings.ToLower(strings.TrimSpace(os.Getenv("PIG_OFFLINE")))
+	value, _ := lookup("PIG_OFFLINE")
+	value = strings.ToLower(strings.TrimSpace(value))
 	return value != "1" && value != "true" && value != "yes"
 }
 

@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // embedModel is an OpenAI-compatible server. A user message "run: <command>" is answered with a bash call, and the tool's result is echoed as text.
@@ -318,5 +320,23 @@ func TestEmbeddedSessionContainsAFactoryPanic(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the session did not end")
+	}
+}
+
+// --offline is the session's own: its registry stays off the network and its shells see PI_OFFLINE, unlike the process.
+func TestEmbeddedOfflineIsTheSessions(t *testing.T) {
+	ctx, session, end := beginEmbedded(t.Context(), &EmbeddedSession{Args: []string{"--offline"}, Env: []string{"A=1"}})
+	defer end(new(error))
+	if value, _ := session.Lookup("PI_OFFLINE"); value != "1" {
+		t.Fatalf("PI_OFFLINE = %q", value)
+	}
+	if codingagent.NewModelRegistryWithEnv(t.TempDir(), sessionenv.From(ctx).Overlay()).ModelNetworkEnabled() {
+		t.Fatal("an offline session's registry may use the network")
+	}
+	if _, set := os.LookupEnv("PI_OFFLINE"); set && !codingagent.ModelNetworkEnabled() {
+		t.Skip("the process itself is offline")
+	}
+	if !codingagent.NewModelRegistry(t.TempDir()).ModelNetworkEnabled() {
+		t.Fatal("the process went offline with the session")
 	}
 }

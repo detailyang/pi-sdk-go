@@ -83,7 +83,7 @@ func (m *InteractiveMode) completeProviderAuthentication(providerID, providerNam
 			defer cancel()
 			result := CatalogRefreshResult{}
 			if registry != nil {
-				result = registry.RefreshCatalogs(refreshCtx, CatalogRefreshOptions{AllowNetwork: ModelNetworkEnabled(), Providers: []string{providerID}})
+				result = registry.RefreshCatalogs(refreshCtx, CatalogRefreshOptions{AllowNetwork: registry.ModelNetworkEnabled(), Providers: []string{providerID}})
 			}
 			m.runOnMain(ownerCtx, func() {
 				if ctx.Err() != nil {

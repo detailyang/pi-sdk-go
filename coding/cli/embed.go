@@ -152,6 +152,12 @@ func beginEmbedded(ctx context.Context, options *EmbeddedSession) (context.Conte
 		options.Stderr = io.Discard
 	}
 	session := sessionenv.New(options.Env)
+	// exportOfflineMode for the session's environment.
+	offline, _ := session.Lookup("PI_OFFLINE")
+	alias, _ := session.Lookup("PIG_OFFLINE")
+	if parseArgs(options.Args).Offline || truthyEnvFlag(offline) || truthyEnvFlag(strings.TrimSpace(alias)) {
+		session = sessionenv.New(append(session.Environ(), "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"))
+	}
 	ctx, cancel := context.WithCancel(sessionenv.With(ctx, session))
 	return ctx, session, func(err *error) {
 		if value := recover(); value != nil {

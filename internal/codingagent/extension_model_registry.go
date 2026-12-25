@@ -366,7 +366,7 @@ func (r *ModelRegistry) ExtensionRefresh(ctx context.Context, allowNetwork *bool
 		r.uncoverRegistrationRefresh(covered)
 		return CatalogRefreshResult{Aborted: true, Errors: map[string]error{}}
 	}
-	network := ModelNetworkEnabled()
+	network := r.ModelNetworkEnabled()
 	if allowNetwork != nil {
 		network = *allowNetwork
 	}

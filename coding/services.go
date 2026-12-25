@@ -396,7 +396,7 @@ func NewModelRuntime(services *AgentSessionServices) (*ModelRuntime, error) {
 	if services == nil {
 		return nil, ErrNoServices
 	}
-	runtime := &ModelRuntime{services: services, modelNetworkEnabled: icodingagent.ModelNetworkEnabled()}
+	runtime := &ModelRuntime{services: services, modelNetworkEnabled: services.Registry().ModelNetworkEnabled()}
 	runtime.prepare = runtime.prepareRequest
 	services.Registry().SetAPIStream(runtime.builtinStream)
 	services.Registry().SetAPISimpleStream(runtime.builtinStreamSimple)

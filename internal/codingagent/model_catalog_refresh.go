@@ -82,6 +82,6 @@ func (c *modelCatalogRefreshCoordinator) run(ctx context.Context, registry *Mode
 	active.result = CatalogRefreshResult{Aborted: true, Errors: map[string]error{}}
 	registry.YieldToRegistrationRefresh(ctx)
 	if !registry.refreshContext(ctx, nil).Aborted {
-		active.result = registry.RefreshCatalogs(ctx, CatalogRefreshOptions{AllowNetwork: ModelNetworkEnabled()})
+		active.result = registry.RefreshCatalogs(ctx, CatalogRefreshOptions{AllowNetwork: registry.ModelNetworkEnabled()})
 	}
 }

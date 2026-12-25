@@ -301,8 +301,7 @@ func runRPCMode(ctx context.Context, flags Args, activePiglet *piglet.Piglet, re
 	builder, initial := resources.Builder, resources.Build
 	// RPC refreshes dynamic model catalogs (Radius, llama.cpp) in the background, as
 	// upstream main.ts does for RPC mode unless offline (15 s timeout).
-	if codingagent.ModelNetworkEnabled() {
-		registry := initial.Services.Registry()
+	if registry := initial.Services.Registry(); registry.ModelNetworkEnabled() {
 		registry.StartModelTask(ctx, func(taskContext context.Context) {
 			refreshCtx, cancelRefresh := context.WithTimeout(taskContext, 15*time.Second) // upstream: coding-agent/src/main.ts:952 setTimeout(() => controller.abort(), 15_000)
 			defer cancelRefresh()

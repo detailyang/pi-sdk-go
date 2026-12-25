@@ -2321,7 +2321,7 @@ func (m *InteractiveMode) run(ctx context.Context) error {
 	m.startVersionCheck()
 
 	// Share the interactive catalog refresh with selectors, with independent cancellation for each caller.
-	if m.opts.ModelRegistry != nil && ModelNetworkEnabled() {
+	if m.opts.ModelRegistry != nil && m.opts.ModelRegistry.ModelNetworkEnabled() {
 		m.backgroundTasks.Go(func() {
 			// upstream: packages/coding-agent/src/modes/interactive/interactive-mode.ts:run
 			refreshCtx, cancel := context.WithTimeout(m.backgroundCtx, 15*time.Second)
