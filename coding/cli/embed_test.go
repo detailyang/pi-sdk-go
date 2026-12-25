@@ -112,7 +112,7 @@ func embedAgentDir(t *testing.T, url string) string {
 
 func startEmbeddedClient(t *testing.T, ctx context.Context, options EmbeddedSession) *embedClient {
 	t.Helper()
-	SetupEmbedding(EmbedProcess{ConfigRoot: filepath.Join(os.TempDir(), "pig-embed-test"), UsePiDirs: false})
+	SetupEmbedding(EmbedProcess{}) // the choices last for the process, whose other tests need their own
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	c := &embedClient{t: t, in: inW, records: make(chan map[string]any, 4096), done: make(chan error, 1), stderr: &embedLog{}}

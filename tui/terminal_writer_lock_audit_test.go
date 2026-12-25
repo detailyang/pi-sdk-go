@@ -50,6 +50,7 @@ var writerLockHeldElsewhere = map[string]string{
 	"terminal.go:writeTerminalText":                       "the primitive under WriteToTerminal; each caller is audited for the lock",
 	"terminal.go:writeString":                             "the primitive under writeTerminalText and utf8Writer; each caller is audited for the lock",
 	"terminal.go:write":                                   "a ProcessTerminal's own write: Write, writeUnlogged and the keyboard-protocol writes hold the ProcessTerminal's outMu around it",
+	"terminal_embedded.go:Write":                          "embeddedOutput, the writer of an embedded ProcessTerminal: the write it wraps holds the ProcessTerminal's outMu when it calls it",
 	"terminal_screen_writer.go:buildTerminalScreenWriter": "the screen writer gets the ProcessTerminal's outMu.Lock and Unlock as its Lock and Unlock and takes them around each write",
 	"terminal_write_log.go:Write":                         "loggingWriter, the PI_TUI_WRITE_LOG wrapper of a terminal writer: the write it wraps holds the lock when it calls it",
 	"tui.go:Write":                                        "utf8Writer, the writer of NewWithOutput: WriteToTerminal calls it under the renderer outMu",

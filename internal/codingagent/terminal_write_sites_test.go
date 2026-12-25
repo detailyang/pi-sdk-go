@@ -15,10 +15,9 @@ import (
 // (a direct write to the process's stdout, a write through the renderer's terminal) meets a frame only when it is made off the loop. Every such site is
 // named below with the reason it cannot, or the way it is ordered. A new site fails here until it is read and listed.
 var terminalWriteSites = map[string]string{
-	"OpenExternalEditor":                        "the TUI is stopped before the editor runs (handleOpenExternalEditor calls ui.stop() first), so no frame exists; Pi writes the notice with process.stdout.write at the same place",
+	"openExternalEditorOn":                      "the TUI is stopped before the editor runs (handleOpenExternalEditor calls ui.stop() first), so no frame exists; Pi writes the notice with process.stdout.write at the same place",
 	"clipboardCopier.emitOSC52":                 "runs through c.ordered, which hands the write to the owner loop while a mode runs (orderClipboardWrites)",
-	"InteractiveMode.writeDirectOutsideStop":    "the renderer's WriteRaw takes the writer lock; this direct write runs once the TUI stopped or for a renderer that cannot write raw, through the terminal's stop transaction (writeOutsideStop), which orders it before or after a stop",
-	"InteractiveMode.Init":                      "the model scope notice is written before the renderer exists",
+	"InteractiveMode.writeStdout":               "Init writes the model scope notice with it before the renderer exists; writeDirectOutsideStop runs once the TUI stopped or for a renderer that cannot write raw (the renderer's WriteRaw takes the writer lock), through the terminal's stop transaction (writeOutsideStop), which orders it before or after a stop",
 	"presentationTheme.writeThemeNotifications": "the branch that writes to the output runs without a renderer; with one the renderer writes under its lock",
 	"InteractiveMode.setTerminalTitle":          "runs through writeBetweenFrames; the terminal's SetTitle is ordered against a stop (WriteOutsideStop)",
 	"InteractiveMode.setTerminalProgress":       "called on the owner loop (agent events and the teardown); the keepalive goes through the renderer's owner dispatcher",

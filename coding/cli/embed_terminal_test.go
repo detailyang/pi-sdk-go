@@ -34,7 +34,7 @@ type embedScreen struct {
 
 func startEmbeddedTerminal(t *testing.T, options EmbeddedSession) *embedScreen {
 	t.Helper()
-	SetupEmbedding(EmbedProcess{ConfigRoot: filepath.Join(os.TempDir(), "pig-embed-test")})
+	SetupEmbedding(EmbedProcess{})
 	ptmx, tty := openPTY(t, 30, 100)
 	ctx, cancel := context.WithCancel(t.Context())
 	s := &embedScreen{t: t, ptmx: ptmx, tty: tty, resized: make(chan struct{}, 1), out: &embedLog{}, stderr: &embedLog{}, done: make(chan error, 1), cancel: cancel}

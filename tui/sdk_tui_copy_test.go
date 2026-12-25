@@ -64,6 +64,11 @@ func sdkTuiTransform(src string, text string) string {
 	if strings.HasPrefix(src, "tui/") && !strings.HasPrefix(src, "tui/widthx/") {
 		text = strings.Replace(text, "package tui\n", "package engine\n", 1)
 	}
+	if src == "tui/key_parse.go" {
+		// An extension is a process of its own: its copy reads the process environment, not an embedding program's (D671).
+		text = strings.ReplaceAll(text, " Getenv(", " os.Getenv(")
+		text = strings.Replace(text, "import (\n", "import (\n\t\"os\"\n", 1)
+	}
 	if src == "tui/keys_decode.go" {
 		text = sdkTuiShouldDeliver.ReplaceAllString(text, "")
 		// The SDK helpers are Pi's, and Node extensions get Pi's: D185 (a base-only Shift+letter decodes as the capital) is the

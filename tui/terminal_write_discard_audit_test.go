@@ -41,7 +41,7 @@ func TestTerminalWritesAreNotDiscarded(t *testing.T) {
 
 // discardAllowed names the functions whose terminal write may drop its error, as "file.go:function", with the reason. Each entry must say why.
 var discardAllowed = map[string]string{
-	"interactive.go:printResumeHint":         "Pi's stop() unregisters the stdout error listener before it prints the resume hint (interactive-mode.ts :7209, :4422), so that write never reaches the exit-129 handler",
+	"interactive_embedded.go:printStdout":    "only printResumeHint calls it: Pi's stop() unregisters the stdout error listener before it prints the resume hint (interactive-mode.ts :7209, :4422), so that write never reaches the exit-129 handler",
 	"migrations.go:migrateCommandsToPrompts": "a startup migration notice (console.log in Pi's migrations.ts) that runs before the interactive mode installs its error handler",
 }
 
