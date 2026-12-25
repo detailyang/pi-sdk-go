@@ -153,8 +153,8 @@ func TestEveryResourceLoadInstallsPackages(t *testing.T) {
 	}
 	want := map[string][]string{
 		"installPackagesForLoad":         {"cli_runtime_build.go", "reload_resources.go"},
-		"reloadResourceSnapshotProvider": {"headless_reload.go", "interactive_build.go", "main.go"},
-		"buildResources":                 {"main.go", "print_mode_build.go"},
+		"reloadResourceSnapshotProvider": {"headless_reload.go", "interactive_build.go", "interactive_run.go"},
+		"buildResources":                 {"embed.go", "main.go", "print_mode_build.go"},
 	}
 	for name, files := range want {
 		if got := callers[name]; strings.Join(got, ",") != strings.Join(files, ",") {

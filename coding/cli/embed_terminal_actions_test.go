@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // An in-process extension of an interactive session has the actions a subprocess one has: ctx.compact() reports its outcome, and
@@ -44,7 +45,7 @@ func TestInteractiveInProcessExtensionActions(t *testing.T) {
 			if reason != want {
 				t.Fatalf("session started for %q, want %q", reason, want)
 			}
-		case <-time.After(20 * time.Second):
+		case <-time.After(testbudget.Wait(t)):
 			t.Fatalf("no session start for %q; screen: %q; stderr: %s", want, s.text(), s.stderr)
 		}
 	}
@@ -62,7 +63,7 @@ func TestInteractiveInProcessExtensionActions(t *testing.T) {
 		if err == nil {
 			t.Error("an empty session was compacted")
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(testbudget.Wait(t)):
 		t.Error("ctx.compact() reported nothing")
 	}
 	expand := true

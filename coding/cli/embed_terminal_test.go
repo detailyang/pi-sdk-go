@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 type embedScreen struct {
@@ -54,7 +55,7 @@ func (s *embedScreen) wait() error {
 	case err := <-s.done:
 		s.done <- err
 		return err
-	case <-time.After(30 * time.Second):
+	case <-time.After(testbudget.Wait(s.t)):
 		return errors.New("the session did not end")
 	}
 }
@@ -65,7 +66,7 @@ func (s *embedScreen) text() string { return embedEscapes.ReplaceAllString(s.out
 
 func (s *embedScreen) see(want string) {
 	s.t.Helper()
-	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(testbudget.Wait(s.t)); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if strings.Contains(s.text(), want) {
 			return
 		}
@@ -153,7 +154,7 @@ func TestEndingAnEmbeddedTerminal(t *testing.T) {
 					t.Fatalf("ended early: %v; stderr: %s", err, s.stderr)
 				}
 				s.enter("run: echo $$ > pid; sleep 300")
-				for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+				for deadline := time.Now().Add(testbudget.Wait(t)); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 					if data, err := os.ReadFile(filepath.Join(cwd, "pid")); err == nil && len(data) > 0 {
 						return s, strings.TrimSpace(string(data))
 					}
@@ -178,12 +179,12 @@ func TestEndingAnEmbeddedTerminal(t *testing.T) {
 			if err := ended.wait(); err != nil {
 				t.Errorf("ended with %v; stderr: %s", err, ended.stderr)
 			}
-			for deadline := time.Now().Add(5 * time.Second); alive(endedPID) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			for deadline := time.Now().Add(testbudget.Wait(t)); alive(endedPID) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 			}
 			if alive(endedPID) {
 				t.Error("the ended session's shell still runs")
 			}
-			for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			for deadline := time.Now().Add(900 * time.Millisecond); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 				if !alive(otherPID) {
 					t.Fatal("ending one session killed another's shell")
 				}

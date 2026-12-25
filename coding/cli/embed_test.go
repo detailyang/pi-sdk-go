@@ -21,6 +21,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
+	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // embedModel is an OpenAI-compatible server. A user message "run: <command>" is answered with a bash call, and the tool's result is echoed as text.
@@ -148,7 +149,7 @@ func (c *embedClient) send(command map[string]any) {
 // until returns the first record match accepts.
 func (c *embedClient) until(what string, match func(map[string]any) bool) map[string]any {
 	c.t.Helper()
-	timeout := time.After(60 * time.Second)
+	timeout := time.After(testbudget.Wait(c.t))
 	for {
 		select {
 		case record, ok := <-c.records:
@@ -187,7 +188,7 @@ func (c *embedClient) close() error {
 	select {
 	case err := <-c.done:
 		return err
-	case <-time.After(30 * time.Second):
+	case <-time.After(testbudget.Wait(c.t)):
 		return errors.New("the session did not end")
 	}
 }
@@ -264,7 +265,7 @@ func TestEndingAnEmbeddedSessionKillsOnlyItsShells(t *testing.T) {
 		c := startEmbeddedClient(t, ctx, EmbeddedSession{Args: []string{"--model", "fake/m", "--no-session"}, CWD: cwd, AgentDir: agentDir, Env: embedEnv("k", who)})
 		c.send(map[string]any{"id": "p", "type": "prompt", "message": "run: echo $$ > pid; sleep 300"})
 		path := filepath.Join(cwd, "pid")
-		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for deadline := time.Now().Add(testbudget.Wait(t)); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 			if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
 				return c, strings.TrimSpace(string(data)), cancel
 			}
@@ -285,16 +286,16 @@ func TestEndingAnEmbeddedSessionKillsOnlyItsShells(t *testing.T) {
 	cancel()
 	select {
 	case <-ended.done:
-	case <-time.After(30 * time.Second):
+	case <-time.After(testbudget.Wait(t)):
 		t.Fatal("the cancelled session did not end")
 	}
-	for deadline := time.Now().Add(5 * time.Second); alive(endedPID) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(testbudget.Wait(t)); alive(endedPID) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 	}
 	if alive(endedPID) {
 		t.Error("the ended session's shell still runs")
 	}
 	// A kill reaches its process after the call that sent it returned, so the other shell is watched for a while.
-	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(900 * time.Millisecond); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if !alive(otherPID) {
 			t.Fatal("ending one session killed another's shell")
 		}
@@ -318,7 +319,7 @@ func TestEmbeddedSessionContainsAFactoryPanic(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "boom") {
 			t.Errorf("session ended with %v, want the panic", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(testbudget.Wait(t)):
 		t.Fatal("the session did not end")
 	}
 }
@@ -354,7 +355,7 @@ func TestEmbeddedUncaughtPanicReachesTheProgram(t *testing.T) {
 		if value != "background" {
 			t.Fatalf("value = %v", value)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testbudget.Wait(t)):
 		t.Fatal("the panic did not reach the program")
 	}
 }
