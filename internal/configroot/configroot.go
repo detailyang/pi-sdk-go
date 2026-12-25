@@ -55,6 +55,9 @@ func isAbsolutePath(path string) bool {
 // A relative XDG_CONFIG_HOME (after ~ expansion) is ignored per the XDG Base Directory Specification and falls through to ~/.pig. It returns an error,
 // never a relative path, when the home directory is needed and cannot be found.
 func Resolve() (string, error) {
+	if dir := embedderRoot.Load(); dir != nil {
+		return *dir, nil
+	}
 	if v := os.Getenv("PIG_HOME"); v != "" {
 		return ExpandHome(v)
 	}
@@ -73,6 +76,13 @@ func Resolve() (string, error) {
 	}
 	return filepath.Join(home, ".pig"), nil
 }
+
+// embedderRoot is the config root an embedding program chose; nil resolves it from the environment.
+var embedderRoot atomic.Pointer[string]
+
+// SetRoot makes dir the config root of the process, ahead of the environment. An embedding program calls it before its first session.
+// pig additive (D671): a library keeps its staged SDKs, documentation and caches where its program says.
+func SetRoot(dir string) { embedderRoot.Store(&dir) }
 
 // CacheRoot returns the directory for rebuildable extension build caches: $XDG_CACHE_HOME/pig when PIG_HOME is unset, configRoot is the ambient
 // config root, and XDG_CACHE_HOME expands to an absolute path; otherwise <configRoot>/cache. Relative XDG_CACHE_HOME values are ignored per the XDG

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Pi-in-Go/PiG/internal/codingagent/prompts"
 	"github.com/Pi-in-Go/PiG/internal/configroot"
@@ -30,8 +31,15 @@ const CONFIG_DIR_NAME = "." + AppName
 // UsePiDirs reports whether the user explicitly selected Pi's configuration directories.
 func UsePiDirs() bool {
 	// pig divergence (D2): sharing Pi state requires an explicit process-level opt-in.
-	return os.Getenv("PIG_USE_PI_DIRS") == "1"
+	return embedderUsesPiDirs.Load() || os.Getenv("PIG_USE_PI_DIRS") == "1"
 }
+
+// embedderUsesPiDirs is the choice of an embedding program.
+var embedderUsesPiDirs atomic.Bool
+
+// SelectPiDirs makes the process use Pi's configuration directories, as PIG_USE_PI_DIRS=1 does, without changing the environment its children inherit.
+// pig additive (D671).
+func SelectPiDirs() { embedderUsesPiDirs.Store(true) }
 
 // ConfigDirName returns the selected per-project configuration directory name.
 func ConfigDirName() string {

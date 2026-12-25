@@ -59,7 +59,7 @@ func runViewsEntry(t *testing.T, entry string) {
 		t.Setenv("PIG_OFFLINE", "1")
 		Main([]string{"--model", "test-faux/faux-1", "--no-extensions", "--no-session", "--offline", "-p", "reply with exactly: ok"}, nil)
 	case "host":
-		host, _ := newSubprocessExtensionHost(t.TempDir(), extension.ModeTUI, nil, nil)
+		host, _ := newSubprocessExtensionHost(t.TempDir(), extension.ModeTUI, nil, nil, nil)
 		t.Cleanup(func() { host.Shutdown("test done") })
 	case "preview-login":
 		useLoginPreviewTestBudget(t)

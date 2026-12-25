@@ -313,7 +313,7 @@ func runRPCMode(ctx context.Context, flags Args, activePiglet *piglet.Piglet, re
 
 	sessionDir, err := resolveSessionDir(flags.SessionDir, initial.Services.SettingsManager())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "pig --rpc: session: %v\n", err)
+		_, _ = fmt.Fprintf(transport.errorOutput(), "pig --rpc: session: %v\n", err)
 		return 1
 	}
 	var promptWG sync.WaitGroup
@@ -341,13 +341,13 @@ func runRPCMode(ctx context.Context, flags Args, activePiglet *piglet.Piglet, re
 	defer factory.Close()
 	manager, err := coding.SessionManagerFor(initial.Services, inputs.Start)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "pig --rpc: session: %v\n", err)
+		_, _ = fmt.Fprintf(transport.errorOutput(), "pig --rpc: session: %v\n", err)
 		return 1
 	}
 	// upstream: main.ts:707-714 names a new Session on its manager before createAgentSessionRuntime records the start model and thinking level (sdk.ts:453-458). The name is initial metadata: no session_info_changed reaches the client.
 	if flags.Name != "" {
 		if _, err := manager.AppendSessionInfo(flags.Name); err != nil {
-			fmt.Fprintf(os.Stderr, "pig --rpc: set session name: %v\n", err)
+			_, _ = fmt.Fprintf(transport.errorOutput(), "pig --rpc: set session name: %v\n", err)
 			return 1
 		}
 	}
@@ -355,12 +355,12 @@ func runRPCMode(ctx context.Context, flags Args, activePiglet *piglet.Piglet, re
 		CWD: initial.CWD, AgentDir: initial.Services.AgentDir(), SessionManager: manager,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "pig --rpc: session: %v\n", err)
+		_, _ = fmt.Fprintf(transport.errorOutput(), "pig --rpc: session: %v\n", err)
 		return 1
 	}
 	// main.ts takes the startup diagnostics from the runtime and writes them to stderr before the mode runs (c47ad0432bb8); stdout carries the RPC protocol only.
 	if startup := rt.TakeUnreportedDiagnostics(); !resources.DiagnosticsReported {
-		codingagent.WriteDiagnosticsToStderr(startup)
+		codingagent.WriteDiagnosticsTo(transport.errorOutput(), startup)
 	}
 	host.rt = rt
 	runRpcMode(withRPCModeOptions(ctx, rpcModeOptions{
@@ -700,7 +700,7 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 			return err
 		}
 		// rpc-mode.ts setRebindSession: stderr, never stdout: stdout carries the RPC protocol (c47ad0432bb8).
-		codingagent.WriteDiagnosticsToStderr(rt.TakeUnreportedDiagnostics())
+		codingagent.WriteDiagnosticsTo(transport.errorOutput(), rt.TakeUnreportedDiagnostics())
 		return nil
 	})
 	// rpc-mode.ts:341-343: ctx.reload() runs session.reload() and then rebinds the Session's extensions.
@@ -730,7 +730,7 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 	bindErr := host.bind(ctx, first, first.StartEvent(), false)
 	markBound()
 	if bindErr != nil {
-		fmt.Fprintf(os.Stderr, "pig --rpc: %v\n", bindErr)
+		_, _ = fmt.Fprintf(transport.errorOutput(), "pig --rpc: %v\n", bindErr)
 		return 1
 	}
 

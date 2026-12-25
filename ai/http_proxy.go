@@ -16,6 +16,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
@@ -38,11 +39,28 @@ func ApplyHTTPProxySettings(httpProxy string) error {
 	return nil
 }
 
+// embedderHTTPProxy is the httpProxy setting of an embedding program's agents; nil without one.
+var embedderHTTPProxy atomic.Pointer[string]
+
+// SetHTTPProxyDefault is [ApplyHTTPProxySettings] for an embedding program: provider requests use the proxy where the environment names none, and the
+// program's own environment stays as it is.
+// pig additive (D671).
+func SetHTTPProxyDefault(httpProxy string) {
+	proxy := jsstring.Trim(httpProxy)
+	embedderHTTPProxy.Store(&proxy)
+}
+
 func proxyEnv(lower, upper string) string {
 	if value, ok := os.LookupEnv(lower); ok {
 		return value
 	}
-	return os.Getenv(upper)
+	if value, ok := os.LookupEnv(upper); ok {
+		return value
+	}
+	if proxy := embedderHTTPProxy.Load(); proxy != nil && upper != "NO_PROXY" {
+		return *proxy
+	}
+	return ""
 }
 
 // proxyFromEnvironment is the proxy a request uses under undici's EnvHttpProxyAgent: https_proxy then HTTPS_PROXY for https (falling back to the

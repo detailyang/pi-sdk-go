@@ -24,6 +24,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/codingagent/prompts"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
 	"github.com/Pi-in-Go/PiG/internal/packagemanager"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -89,6 +90,8 @@ type cliRuntimeBuilder struct {
 	// buildMu and cellRegistry are set only by a --listen server started with --listen-share-extensions (pig additive (D232)): the mutex that serializes its builds, and the registry its Hosts share cell processes through. A default --listen server builds its sessions concurrently.
 	cellRegistry *subprocess.CellRegistry
 	buildMu      *sync.Mutex
+	// session is the embedded session this builder serves; nil is the process (pig additive (D671)).
+	session *sessionenv.Session
 }
 
 // cliBuildInput selects one build.
@@ -316,7 +319,7 @@ func (b *cliRuntimeBuilder) buildResources(ctx context.Context, in cliBuildInput
 		if extensionset.HasInline(b.extensionFactories) {
 			if startupExtensions.host == nil {
 				// The inline extensions register against the runtime of the host the final pass adopts.
-				startupExtensions.host, startupExtensions.bridge = newSubprocessExtensionHost(cwd, b.mode.extensionMode(), services.Registry().ModelRegistry, startupExtensions.cells)
+				startupExtensions.host, startupExtensions.bridge = newSubprocessExtensionHost(cwd, b.mode.extensionMode(), services.Registry().ModelRegistry, startupExtensions.cells, b.session)
 			}
 			preTrustInline, inlineErrs = (&extensionSetLoader{CWD: cwd, Settings: services.SettingsManager(), Flags: resourceFlags, Inline: b.extensionFactories, Runtime: startupExtensions.host.Runtime(), EventBus: inlineBus}).loadInlineExtensions()
 			// Non-nil even when every factory failed: the final pass runs no factory again (resource-loader.ts:772-773).
@@ -509,7 +512,7 @@ func (b *cliRuntimeBuilder) buildResources(ctx context.Context, in cliBuildInput
 	if b.mode == appModeInteractive {
 		// Upstream /reload rediscovers extensions even when none loaded at
 		// startup, so interactive mode keeps a reload-capable host.
-		build.Host, build.Bridge = ensureReloadableExtensionHost(build.Host, build.Bridge, flags.NoExtensions, cwd, registry.ModelRegistry, build.ReloadExtensionConfigs)
+		build.Host, build.Bridge = ensureReloadableExtensionHost(build.Host, build.Bridge, flags.NoExtensions, cwd, registry.ModelRegistry, build.ReloadExtensionConfigs, b.session)
 		// A host created for /reload has loaded nothing; binding it applies what a reload registers.
 		registrationDiagnostics = append(registrationDiagnostics, flushExtensionHostRegistrations(build.Host, registry)...)
 	}
@@ -532,7 +535,7 @@ func (b *cliRuntimeBuilder) buildResources(ctx context.Context, in cliBuildInput
 	}()
 
 	// The built-in extensions the settings and flags enable load after the file extensions (resource-loader.ts:703-735).
-	builtinLoader := &extensionSetLoader{CWD: cwd, Settings: services.SettingsManager(), Flags: resourceFlags, Inline: slices.Concat(nativeBuiltInExtensions(services.SettingsManager()), b.extensionFactories), EventBus: inlineBus}
+	builtinLoader := &extensionSetLoader{CWD: cwd, Settings: services.SettingsManager(), Flags: resourceFlags, Inline: slices.Concat(nativeBuiltInExtensions(services.SettingsManager(), b.session), b.extensionFactories), EventBus: inlineBus}
 	if build.Host != nil {
 		builtinLoader.Runtime = build.Host.Runtime()
 	}

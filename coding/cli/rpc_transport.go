@@ -16,6 +16,8 @@ type rpcTransport struct {
 	exit func(code int)
 	// processOwned marks the process transport: it installs the termination hooks, terminates extension processes at exit and writes profiles. A connection registers its controls with the server instead.
 	processOwned bool
+	// stderr takes the mode's own reports; nil is the process's standard error. pig additive (D671).
+	stderr io.Writer
 	// register hands a connection's controls to the server for the signal fan-out and returns the unregister; nil when processOwned.
 	register func(rpcSessionControls) (unregister func())
 }
@@ -24,6 +26,14 @@ type rpcTransport struct {
 type rpcSessionControls struct {
 	prelude  func()
 	shutdown func(sig syscall.Signal)
+}
+
+// errorOutput is where the mode reports what is not protocol.
+func (t rpcTransport) errorOutput() io.Writer {
+	if t.stderr == nil {
+		return os.Stderr
+	}
+	return t.stderr
 }
 
 // processRPCTransport is stdin, the raw stdout writer and the process exit that serveRPCMode's exit path performs.

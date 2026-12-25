@@ -54,14 +54,14 @@ func TestReloadableExtensionHostLoadsExtensionAddedAfterStartup(t *testing.T) {
 	}
 	var configs []subprocess.ExtConfig
 	reloadInputs := func() []subprocess.ExtConfig { return append([]subprocess.ExtConfig(nil), configs...) }
-	if host, bridge := ensureReloadableExtensionHost(nil, nil, true, t.TempDir(), nil, reloadInputs); host != nil || bridge != nil {
+	if host, bridge := ensureReloadableExtensionHost(nil, nil, true, t.TempDir(), nil, reloadInputs, nil); host != nil || bridge != nil {
 		t.Fatal("--no-extensions created an extension host")
 	}
 	exts, host, bridge, errs := loadSubprocessExtensions(t.Context(), t.TempDir(), extension.ModeTUI, nil, nil, nil, reloadInputs)
 	if exts != nil || host != nil || errs != nil {
 		t.Fatalf("startup without extensions = %v, %v, %v", exts, host, errs)
 	}
-	host, bridge = ensureReloadableExtensionHost(host, bridge, false, t.TempDir(), nil, reloadInputs)
+	host, bridge = ensureReloadableExtensionHost(host, bridge, false, t.TempDir(), nil, reloadInputs, nil)
 	if host == nil || bridge == nil {
 		t.Fatal("interactive startup without extensions has no reload-capable host")
 	}

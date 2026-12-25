@@ -32,7 +32,7 @@ func TestPigCommandRunsCodeModeOnTheCompilerByDefault(t *testing.T) {
 		t.Fatal("no compilation cache directory under PIG_HOME")
 	}
 	var factory extension.ExtensionFactory
-	for _, inline := range nativeBuiltInExtensions(nil) {
+	for _, inline := range nativeBuiltInExtensions(nil, nil) {
 		if named, ok := inline.(extension.NamedInlineExtension); ok && named.Name == "codemode" {
 			factory = named.Factory
 		}

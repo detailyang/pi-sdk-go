@@ -20,7 +20,7 @@ func TestCLIBuiltInExtensionsListMCPAfterToolSearch(t *testing.T) {
 	if got := cliBuiltinExtensionNames(); !slices.Equal(got, want) {
 		t.Errorf("cliBuiltinExtensionNames() = %q, want %q", got, want)
 	}
-	for _, entry := range nativeBuiltInExtensions(nil) {
+	for _, entry := range nativeBuiltInExtensions(nil, nil) {
 		input, _ := entry.(extension.NamedInlineExtension)
 		if input.Name == "mcp" && (!input.Builtin || !input.Replaceable) {
 			t.Errorf("mcp = %+v, want a replaceable built-in extension (extensions/index.ts: a third-party MCP extension that registers /mcp takes over)", input)

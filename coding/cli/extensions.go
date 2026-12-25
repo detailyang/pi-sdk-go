@@ -21,6 +21,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/coding/extension/pigsdk"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/internal/shellconfig"
 	"github.com/Pi-in-Go/PiG/tui"
 
@@ -143,8 +144,9 @@ func enableViews() {
 	subprocess.EnableTuiAltScreens()
 }
 
-func newSubprocessExtensionHost(cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, cells *subprocess.CellRegistry) (*subprocess.Host, *subprocess.UIBridge) {
+func newSubprocessExtensionHost(cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, cells *subprocess.CellRegistry, session *sessionenv.Session) (*subprocess.Host, *subprocess.UIBridge) {
 	host := subprocess.NewHostWithConfigRoot(cwd, codingagent.ConfigRoot())
+	host.SetSession(session) // pig additive (D671)
 	if cells != nil {
 		// pig additive (D232): a --listen server's Hosts share cell processes.
 		host.ShareCells(cells)
@@ -232,11 +234,11 @@ func setExtensionConfigLoader(host *subprocess.Host, configs []subprocess.ExtCon
 // interactive host when startup loaded no extensions and extensions are
 // enabled. Upstream /reload rediscovers extensions whether or not any loaded
 // at startup; without a host, PiG's /reload could never load one.
-func ensureReloadableExtensionHost(host *subprocess.Host, bridge *subprocess.UIBridge, noExtensions bool, cwd string, registry *codingagent.ModelRegistry, reloadConfigs func() []subprocess.ExtConfig) (*subprocess.Host, *subprocess.UIBridge) {
+func ensureReloadableExtensionHost(host *subprocess.Host, bridge *subprocess.UIBridge, noExtensions bool, cwd string, registry *codingagent.ModelRegistry, reloadConfigs func() []subprocess.ExtConfig, session *sessionenv.Session) (*subprocess.Host, *subprocess.UIBridge) {
 	if host != nil || noExtensions {
 		return host, bridge
 	}
-	host, bridge = newSubprocessExtensionHost(cwd, extension.ModeTUI, registry, nil)
+	host, bridge = newSubprocessExtensionHost(cwd, extension.ModeTUI, registry, nil, session)
 	setExtensionConfigLoader(host, nil, reloadConfigs)
 	return host, bridge
 }
@@ -269,7 +271,7 @@ func loadSubprocessExtensionSet(ctx context.Context, cwd string, mode extension.
 		host, bridge, cells = preloaded.host, preloaded.bridge, preloaded.cells
 	}
 	if host == nil {
-		host, bridge = newSubprocessExtensionHost(cwd, mode, registry, cells)
+		host, bridge = newSubprocessExtensionHost(cwd, mode, registry, cells, sessionenv.From(ctx))
 	}
 	setExtensionConfigLoader(host, configs, reloadConfigs)
 

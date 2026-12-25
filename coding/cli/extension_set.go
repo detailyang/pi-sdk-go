@@ -107,7 +107,7 @@ func mergeExtensionWarnings(existing, added []extensionSetWarning) []extensionSe
 // builtInExtensions are the built-in extensions of the CLI (extensions/index.ts builtInExtensions). Each Builtin entry supplies the
 // code of its `builtin:<name>` path.
 // Ports .upstream/v0.99.2/packages/coding-agent/src/extensions/index.ts:7-14.
-var builtInExtensions = nativeBuiltInExtensions(nil)
+var builtInExtensions = nativeBuiltInExtensions(nil, nil)
 
 // cliBuiltinExtensionNames are the names of the CLI's built-in extensions in extensions/index.ts order. `pig config` lists each as
 // a `builtin:<name>` resource. pig additive (D92): a stripped built-in is left out.

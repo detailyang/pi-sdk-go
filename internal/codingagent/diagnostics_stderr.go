@@ -4,15 +4,22 @@ package codingagent
 
 import (
 	"fmt"
+	"io"
 	"os"
 )
 
 // WriteDiagnosticsToStderr prints each diagnostic to stderr as "Error: ..." in red, "Warning: ..." in yellow or an info line dimmed. Like upstream's writeDiagnosticsToStderr, which styles them with the default
 // chalk instance, the colors follow chalk's stdout color level, not whether stderr is a terminal. RPC mode writes its diagnostics here as well, never to stdout, which carries the protocol.
 func WriteDiagnosticsToStderr(diagnostics []AgentSessionRuntimeDiagnostic) {
+	WriteDiagnosticsTo(os.Stderr, diagnostics)
+}
+
+// WriteDiagnosticsTo is [WriteDiagnosticsToStderr] for a session whose standard error is not the process's.
+// pig additive (D671): an embedded session reports to its host.
+func WriteDiagnosticsTo(stderr io.Writer, diagnostics []AgentSessionRuntimeDiagnostic) {
 	color := chalkModifiersEnabled()
 	for _, diagnostic := range diagnostics {
-		fmt.Fprintln(os.Stderr, formatReportedDiagnostic(diagnostic, color))
+		_, _ = fmt.Fprintln(stderr, formatReportedDiagnostic(diagnostic, color))
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/builtin"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/configroot"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // llamaBuiltinName is the name of the built-in llama.cpp extension, the first entry of builtInExtensions.
@@ -18,7 +19,7 @@ const llamaBuiltinName = "llama.cpp"
 // host supplies), codemode (its sandbox runs the model's JavaScript in QuickJS on wazero), tool-search and mcp. settings supplies
 // `codemode.mode`, `codemode.inlineBudget` and the agent directory of `mcp.json` on every use; nil means the defaults.
 // Ports .upstream/v0.99.2/packages/coding-agent/src/extensions/index.ts:7-14.
-func nativeBuiltInExtensions(settings *codingagent.SettingsManager) []extension.InlineExtension {
+func nativeBuiltInExtensions(settings *codingagent.SettingsManager, session *sessionenv.Session) []extension.InlineExtension {
 	var options builtin.Options
 	options.ConfigureCodemode(wazeroCacheDir())
 	var agentDir string
@@ -29,6 +30,7 @@ func nativeBuiltInExtensions(settings *codingagent.SettingsManager) []extension.
 		agentDir = dir
 	}
 	options.ConfigureMcp(agentDir, codingagent.ConfigDirName(), codingagent.OpenBrowser, codingagent.CopyToClipboard)
+	options.SetSession(session) // pig additive (D671): the servers of an embedded session run with its environment.
 	// pig additive (D202): a closed Piglet Binary starts no server from the user or project mcp.json.
 	options.RefuseMcpConfigFiles(pigletBinaryMcpConfigRefusal(currentPigletBinary()))
 	// pig additive (D92): a Binary without llama.cpp has no llama.cpp entry.

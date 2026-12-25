@@ -2,7 +2,10 @@
 
 package builtin
 
-import "github.com/Pi-in-Go/PiG/internal/pigstrip"
+import (
+	"github.com/Pi-in-Go/PiG/internal/pigstrip"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
+)
 
 // pig additive (D92): a build without MCP records it as stripped, so `builtin:mcp` is filtered out silently.
 func init() { pigstrip.Strip(pigstrip.ListExtensions, "mcp") }
@@ -17,3 +20,7 @@ func (o *Options) RefuseMcpConfigFiles(string) {}
 
 // ConfigureMcp does nothing: this build has no MCP.
 func (o *Options) ConfigureMcp(string, string, func(string), ...func(string) error) {}
+
+// SetSession does nothing: this build has no MCP extension.
+// pig additive (D671).
+func (o *Options) SetSession(*sessionenv.Session) {}

@@ -51,7 +51,7 @@ func TestRuntimeStripLlamaLoadsNoExtension(t *testing.T) {
 	if entries := llamaInlineExtensions(); entries != nil {
 		t.Fatalf("stripped llama.cpp entries = %+v, want none", entries)
 	}
-	if slices.ContainsFunc(nativeBuiltInExtensions(nil), func(entry extension.InlineExtension) bool {
+	if slices.ContainsFunc(nativeBuiltInExtensions(nil, nil), func(entry extension.InlineExtension) bool {
 		named, ok := entry.(extension.NamedInlineExtension)
 		return ok && named.Name == llamaBuiltinName
 	}) {
