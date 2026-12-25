@@ -42,6 +42,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/invocation"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
 	"github.com/Pi-in-Go/PiG/coding/extension/internal/eventsegment"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // ExtConfig describes a subprocess extension to load.
@@ -281,6 +282,8 @@ func extConfigOrigin(config ExtConfig) string {
 //
 // pig-specific: no upstream equivalent.
 type Host struct {
+	// session is the embedded session the extensions belong to; nil is the process (pig additive (D671)).
+	session *sessionenv.Session
 	// cells is the registry of cell processes shared with other Hosts, and group this Host's ready.group in it; both are unset for a Host that shares no cells. pig additive (D232): Host.ShareCells.
 	cells *CellRegistry
 	group string
@@ -872,6 +875,18 @@ func NewHostWithConfigRoot(cwd, configRoot string) *Host {
 		quarantinedCells:      make(map[string]string),
 		packedCellSupervisors: make(map[string]*Supervisor),
 	}
+}
+
+// SetSession makes the extensions of the Host run with the environment of an embedded session. Call it before an extension loads.
+// pig additive (D671): Pi has one session per process, whose extensions share process.env.
+func (h *Host) SetSession(session *sessionenv.Session) { h.session = session }
+
+// environ is the environment an extension process inherits.
+func (h *Host) environ() []string {
+	if h.session == nil {
+		return os.Environ()
+	}
+	return h.session.Environ()
 }
 
 // SetStartupTrace registers startup checkpoint instrumentation. Labels are
@@ -3699,7 +3714,7 @@ func (h *Host) connectExt(ctx, extCtx context.Context, cancel context.CancelFunc
 	if cmd == nil {
 		cmd = buildExtCommandSelected(extCtx, binPath, me.config.RuntimeLanguage, runtime.GOOS, exec.LookPath, tsSelection)
 	}
-	cmd.Env = append(append(os.Environ(), harnessEnv...),
+	cmd.Env = append(append(h.environ(), harnessEnv...),
 		fmt.Sprintf("PIG_EXT_SOCKET=%s", address),
 		fmt.Sprintf("PIG_EXT_NAME=%s", me.config.Name),
 	)

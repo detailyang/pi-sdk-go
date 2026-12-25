@@ -61,7 +61,7 @@ func shellEnvWithBin(env []string, binDir string) []string {
 // then adds the current session's values when expose is set.
 func sessionEnvironment(ctx context.Context, expose bool, binDir string) []string {
 	// pig additive (D671): an embedded session has its own environment.
-	base := shellEnvWithBin(sessionenv.Environ(ctx), binDir)
+	base := shellEnvWithBin(sessionenv.From(ctx).Environ(), binDir)
 	env := make([]string, 0, len(base)+len(sessionVariables))
 	for _, kv := range base {
 		if name, _, _ := strings.Cut(kv, "="); !slices.Contains(sessionVariables, name) {

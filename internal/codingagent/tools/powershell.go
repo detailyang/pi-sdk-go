@@ -13,6 +13,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/internal/nodefs"
 	"github.com/Pi-in-Go/PiG/internal/nodepath"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/internal/shellconfig"
 )
 
@@ -128,6 +129,8 @@ type PowerShellTool struct {
 	HideSessionEnvironment bool
 	// SpawnHook adjusts the command, working directory or environment before execution (upstream spawnHook).
 	SpawnHook PowerShellSpawnHook
+	// Session is the embedded session the commands run for; nil is the one the context carries, or the process. pig additive (D671).
+	Session *sessionenv.Session
 }
 
 func (t *PowerShellTool) Name() string  { return "powershell" }
@@ -151,7 +154,7 @@ func (t *PowerShellTool) BorrowedSchema() ai.ToolSchema {
 func (t *PowerShellTool) ExecutionMode() agent.ToolExecutionMode { return agent.ToolModeParallel }
 
 func (t *PowerShellTool) Execute(ctx context.Context, _ string, rawParams json.RawMessage, onUpdate agent.ToolUpdateCallback) (agent.AgentToolResult, error) {
-	return executeShellTool(ctx, t.CWD, t.shellConfig(), rawParams, onUpdate)
+	return executeShellTool(sessionenv.With(ctx, t.Session), t.CWD, t.shellConfig(), rawParams, onUpdate)
 }
 
 func (t *PowerShellTool) operations() PowerShellOperations {

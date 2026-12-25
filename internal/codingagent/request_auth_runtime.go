@@ -28,6 +28,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/internal/configvalue"
 	"github.com/Pi-in-Go/PiG/internal/jsonopts"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/internal/text"
 )
 
@@ -118,7 +119,7 @@ func NewRequestAuthRuntime(ctx context.Context, options RequestAuthRuntimeOption
 	}
 	runtime := &RequestAuthRuntime{
 		credentials:  options.Credentials,
-		authContext:  ai.DefaultProviderAuthContext(),
+		authContext:  ai.ProviderAuthContextFor(sessionenv.From(ctx).Overlay()), // pig additive (D671): an embedded session has its own environment.
 		providerByID: map[string]*RuntimeProvider{},
 		configured:   map[string]bool{},
 	}

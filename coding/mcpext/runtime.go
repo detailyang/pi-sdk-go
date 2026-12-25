@@ -20,6 +20,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/configvalue"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/mcp"
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
 )
@@ -123,14 +124,14 @@ func expandHome(value string) string {
 
 // resolveHeadersOrThrow resolves every header value like an API key, failing
 // with the header's name in the message.
-func resolveHeaders(headers *extension.OrderedStrings, description string) (map[string]string, error) {
+func resolveHeaders(headers *extension.OrderedStrings, description string, env map[string]string) (map[string]string, error) {
 	if headers == nil || len(headers.Keys()) == 0 {
 		return nil, nil
 	}
 	resolved := map[string]string{}
 	for _, key := range headers.Keys() {
 		value, _ := headers.Get(key)
-		out, err := configvalue.ResolveOrError(value, fmt.Sprintf(`%s header "%s"`, description, key), nil)
+		out, err := configvalue.ResolveOrError(value, fmt.Sprintf(`%s header "%s"`, description, key), env)
 		if err != nil {
 			return nil, err
 		}
@@ -142,19 +143,26 @@ func resolveHeaders(headers *extension.OrderedStrings, description string) (map[
 // CreateDefaultTransport builds the stdio or streamable HTTP transport a
 // server's config asks for.
 func CreateDefaultTransport(entry McpServerEntry, cwd string, authProvider mcp.AuthProvider) (mcp.Transport, error) {
+	return createTransport(entry, cwd, authProvider, nil)
+}
+
+// createTransport is CreateDefaultTransport for a session: its environment resolves the config's references and is what a stdio server inherits.
+// pig additive (D671): nil is the process environment.
+func createTransport(entry McpServerEntry, cwd string, authProvider mcp.AuthProvider, session *sessionenv.Session) (mcp.Transport, error) {
+	overlay := session.Overlay()
 	config, name := entry.Config, entry.Name
 	if config.IsHTTP() {
 		// pig divergence (D156): the transport connects to the expanded URL (Pi #10654).
-		headers, err := resolveHeaders(config.Headers, fmt.Sprintf(`MCP server "%s"`, name))
+		headers, err := resolveHeaders(config.Headers, fmt.Sprintf(`MCP server "%s"`, name), overlay)
 		if err != nil {
 			return nil, err
 		}
-		return mcp.NewStreamableHTTPTransport(mcp.StreamableHTTPTransportOptions{URL: extension.ExpandMcpURL(config.URL), Headers: headers, Fetch: nodeFetch(), AuthProvider: authProvider})
+		return mcp.NewStreamableHTTPTransport(mcp.StreamableHTTPTransportOptions{URL: extension.ExpandMcpURLIn(config.URL, overlay), Headers: headers, Fetch: nodeFetch(), AuthProvider: authProvider})
 	}
 	env := map[string]string{}
 	for _, key := range config.Env.Keys() {
 		value, _ := config.Env.Get(key)
-		resolved, err := configvalue.ResolveOrError(value, fmt.Sprintf(`MCP server "%s" env "%s"`, name, key), nil)
+		resolved, err := configvalue.ResolveOrError(value, fmt.Sprintf(`MCP server "%s" env "%s"`, name, key), overlay)
 		if err != nil {
 			return nil, err
 		}
@@ -171,7 +179,12 @@ func CreateDefaultTransport(entry McpServerEntry, cwd string, authProvider mcp.A
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(cwd, dir)
 	}
+	var base []string
+	if session != nil {
+		base = session.Environ()
+	}
 	return mcp.NewStdioTransport(mcp.StdioTransportOptions{
+		BaseEnv: base,
 		Command: expandHome(config.Command), Args: args, Cwd: filepath.Clean(dir), Env: env, Stderr: "pipe",
 	}), nil
 }
@@ -198,7 +211,9 @@ type ConnectionOptions struct {
 	Entry           McpServerEntry
 	Cwd             string
 	CreateTransport TransportFactory
-	Credentials     *McpOAuthCredentialStore
+	// Session is the embedded session whose environment the server and its config read; nil is the process (pig additive (D671)).
+	Session     *sessionenv.Session
+	Credentials *McpOAuthCredentialStore
 	// ProviderToken is the current token of a pi provider, for servers with `auth.provider`. It returns "" when the
 	// provider has none.
 	ProviderToken func(ctx context.Context, provider string) string
@@ -227,6 +242,7 @@ type Connection struct {
 	Entry McpServerEntry
 
 	cwd             string
+	session         *sessionenv.Session
 	createTransport TransportFactory
 	authProvider    mcp.AuthProvider
 	// settled returns when no token refresh is running; nil for a provider token.
@@ -261,6 +277,7 @@ func NewConnection(options ConnectionOptions) (*Connection, error) {
 	c := &Connection{
 		Entry:           options.Entry,
 		cwd:             options.Cwd,
+		session:         options.Session,
 		createTransport: options.CreateTransport,
 		onTools:         options.OnTools,
 		onChange:        options.OnChange,
@@ -378,7 +395,7 @@ func (a providerTokenAuth) Token(ctx context.Context) (string, error) {
 func (c *Connection) OAuthURL() string {
 	if usesOAuth(c.Entry) {
 		// pig divergence (D156): the URL is expanded like headers and env values (Pi #10654).
-		return extension.ExpandMcpURL(c.Entry.Config.URL)
+		return extension.ExpandMcpURLIn(c.Entry.Config.URL, c.session.Overlay())
 	}
 	return ""
 }
@@ -402,7 +419,7 @@ func (c *Connection) OAuthSettings() (oauth.McpOAuthSettings, error) {
 		settings.AuthServerMetadataURL = &metadataURL
 	}
 	if oauthConfig.ClientSecret != "" {
-		secret, err := configvalue.ResolveOrError(oauthConfig.ClientSecret, fmt.Sprintf(`MCP server "%s" oauth.clientSecret`, c.Entry.Name), nil)
+		secret, err := configvalue.ResolveOrError(oauthConfig.ClientSecret, fmt.Sprintf(`MCP server "%s" oauth.clientSecret`, c.Entry.Name), c.session.Overlay())
 		if err != nil {
 			return oauth.McpOAuthSettings{}, err
 		}

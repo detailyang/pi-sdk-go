@@ -33,6 +33,9 @@ type StdioTransportOptions struct {
 	// InheritEnv is false. Go mechanic: a map has no insertion order, so
 	// entries are applied in sorted key order.
 	Env map[string]string
+	// BaseEnv, when non-nil, is the inherited environment as KEY=VALUE entries; nil inherits the process environment.
+	// pig additive (D671): an embedded session has its own environment.
+	BaseEnv []string
 	// InheritEnv is true by default.
 	InheritEnv *bool
 	// Stderr is "pipe" (the default) or "inherit".
@@ -106,7 +109,11 @@ func (t *StdioTransport) lineReader() *lineReader {
 func (t *StdioTransport) environment() []nodespawn.EnvProperty {
 	var properties []nodespawn.EnvProperty
 	if t.options.InheritEnv == nil || *t.options.InheritEnv {
-		properties = nodespawn.EnvProperties(nodespawn.ProcessEnv())
+		base := t.options.BaseEnv
+		if base == nil {
+			base = nodespawn.ProcessEnv()
+		}
+		properties = nodespawn.EnvProperties(base)
 	}
 	keys := make([]string, 0, len(t.options.Env))
 	for key := range t.options.Env {

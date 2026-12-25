@@ -70,6 +70,8 @@ type LocalShellOperations struct {
 	// BinDir is prepended to PATH when the caller passes no environment
 	// (upstream getShellEnv's getBinDir).
 	BinDir string
+	// Session is the embedded session the commands belong to; nil is the one the context carries, or the process. pig additive (D671).
+	Session *sessionenv.Session
 }
 
 // LocalBashOptions is createLocalBashOperations' `{ shellPath?: string }` (bash.ts:174). BinDir is the directory getShellEnv prepends to PATH
@@ -78,6 +80,8 @@ type LocalBashOptions struct {
 	// ShellPath selects the shell; empty resolves the platform default (shell.ts getShellConfig). A path that does not exist fails the command.
 	ShellPath string
 	BinDir    string
+	// Session is the embedded session the commands belong to; nil is the process. pig additive (D671).
+	Session *sessionenv.Session
 }
 
 // CreateLocalBashOperations is upstream createLocalBashOperations(options?): local execution through getShellConfig(options.shellPath),
@@ -90,6 +94,7 @@ func CreateLocalBashOperations(options *LocalBashOptions) *LocalShellOperations 
 	return &LocalShellOperations{
 		ShellName:    "bash",
 		BinDir:       resolved.BinDir,
+		Session:      resolved.Session,
 		ResolveShell: func() (ShellConfig, error) { return GetShellConfig(resolved.ShellPath) },
 	}
 }
@@ -100,6 +105,7 @@ func CreateLocalBashOperations(options *LocalBashOptions) *LocalShellOperations 
 // into one buffer, so a consumer copies what it keeps, as the bash tool's
 // accumulator and the user-bash executor do.
 func (o *LocalShellOperations) Exec(ctx context.Context, command, cwd string, opts BashOperationsExecOptions) (BashOperationsResult, error) {
+	ctx = sessionenv.With(ctx, o.Session)
 	var shell ShellConfig
 	resolved := false
 	if o.WrapCommand != nil {
@@ -128,7 +134,7 @@ func (o *LocalShellOperations) Exec(ctx context.Context, command, cwd string, op
 	env := opts.Env
 	if env == nil {
 		// pig additive (D671): an embedded session has its own environment.
-		env = shellEnvWithBin(sessionenv.Environ(ctx), o.BinDir)
+		env = shellEnvWithBin(sessionenv.From(ctx).Environ(), o.BinDir)
 	}
 
 	transport := shell.CommandTransport
@@ -193,7 +199,7 @@ func (o *LocalShellOperations) Exec(ctx context.Context, command, cwd string, op
 	nodespawn.SetProgram(cmd)
 	nodespawn.SetCommandLine(cmd)
 	// Start closes the child's ends of the pipes.
-	if err := startTrackedShell(cmd); err != nil {
+	if err := startTrackedShell(cmd, sessionenv.From(ctx)); err != nil {
 		_ = pr.Close()
 		if stdinWrite != nil {
 			_ = stdinWrite.Close()
@@ -324,7 +330,7 @@ func (e *shellSpawnError) notFound() bool { return errors.Is(e.cause, exec.ErrNo
 // startTrackedShell starts the shell, attaches it to its process group and tracks it. A shell that is started but
 // not yet tracked would survive KillTrackedDetachedChildren, so the kill waits for the spawn to finish tracking. The
 // deferred unlock keeps a panic here from blocking the crash handler's kill forever.
-func startTrackedShell(cmd *exec.Cmd) error {
+func startTrackedShell(cmd *exec.Cmd, session *sessionenv.Session) error {
 	trackedDetachedChildren.spawning.RLock()
 	defer trackedDetachedChildren.spawning.RUnlock()
 	if err := nodespawn.Start(cmd); err != nil {
@@ -334,7 +340,7 @@ func startTrackedShell(cmd *exec.Cmd) error {
 	if testHookAfterShellStart != nil {
 		testHookAfterShellStart()
 	}
-	TrackDetachedChild(cmd.Process)
+	trackDetachedChild(cmd.Process, session)
 	return nil
 }
 

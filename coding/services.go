@@ -26,6 +26,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/resolvepath"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // Settings is the merged user-settings view. Global settings are overlaid by
@@ -90,6 +91,9 @@ type AgentSessionServices struct {
 
 	// Keep the deterministic provider's counters across request-level model reconstruction.
 	testFauxProvider func() (ai.Provider, error)
+
+	// session is the embedded session the Services belong to; nil is the process (pig additive (D671)).
+	session *sessionenv.Session
 
 	// sharedRuntime marks a ModelRuntime owned by the caller: Close leaves it running.
 	sharedRuntime       bool
@@ -230,7 +234,8 @@ func CreateAgentSessionServices(opts CreateAgentSessionServicesOptions) (*AgentS
 		if err != nil {
 			return nil, fmt.Errorf("coding.CreateAgentSessionServices: open auth storage at %s: %w", authPath, err)
 		}
-		reg := icodingagent.NewModelRegistry(agentDir)
+		// pig additive (D671): the context of an embedded session carries its environment.
+		reg := icodingagent.NewModelRegistryWithEnv(agentDir, sessionenv.From(signal).Overlay())
 		reg.SetAuthStorage(auth)
 		// Mirrors ModelRuntime.create: restore stored dynamic catalogs (Radius)
 		// without network access. Network refreshes run from the modes.
@@ -241,6 +246,7 @@ func CreateAgentSessionServices(opts CreateAgentSessionServicesOptions) (*AgentS
 		}
 		_ = services.ModelRuntime().queueAvailabilityRefresh(signal)
 	}
+	services.session = sessionenv.From(signal)
 	services.extensionFlagValues = opts.ExtensionFlagValues
 	if opts.ResourceLoader != nil {
 		services.resourceLoader, services.sharedLoader = opts.ResourceLoader, true
@@ -650,7 +656,7 @@ func (runtime *ModelRuntime) prepareRequest(ctx context.Context, model *ai.Model
 		if options.APIKey != "" {
 			overrides.APIKey = &options.APIKey
 		}
-		resolved, err := ai.ResolveProviderAuth(ctx, providerID, native.Auth(), runtime.services.Credentials(), ai.DefaultProviderAuthContext(), overrides)
+		resolved, err := ai.ResolveProviderAuth(ctx, providerID, native.Auth(), runtime.services.Credentials(), ai.ProviderAuthContextFor(runtime.services.registry.Env()), overrides)
 		if err != nil {
 			return nil, nil, ai.StreamOptions{}, err
 		}

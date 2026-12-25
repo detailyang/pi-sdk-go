@@ -2269,7 +2269,7 @@ func (s *Session) executeBash(ctx context.Context, command string, excludeFromCo
 		return BashResult{}, err
 	}
 	if operations == nil {
-		operations = tools.CreateLocalBashOperations(&tools.LocalBashOptions{ShellPath: shellPath, BinDir: filepath.Join(s.services.AgentDir(), "bin")})
+		operations = tools.CreateLocalBashOperations(&tools.LocalBashOptions{ShellPath: shellPath, BinDir: filepath.Join(s.services.AgentDir(), "bin"), Session: s.services.session})
 	}
 	// The awaited executor can publish output through the Session event funnel, so release notification admission after setup rather than after Bash completion.
 	invocation.Acknowledge(ctx)

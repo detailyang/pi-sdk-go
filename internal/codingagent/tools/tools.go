@@ -26,6 +26,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/internal/truncate"
 )
 
@@ -182,6 +183,8 @@ type BashToolOptions struct {
 	ExposeSessionEnvironment *bool
 	// SpawnHook adjusts the command, working directory or environment before execution.
 	SpawnHook BashSpawnHook
+	// Session is ToolsOptions.Session. pig additive (D671).
+	Session *sessionenv.Session
 }
 
 // PowerShellToolOptions is upstream's PowerShellToolOptions: the operations, session-environment and spawn-hook options of BashToolOptions.
@@ -191,6 +194,8 @@ type PowerShellToolOptions struct {
 	BinDir                   string
 	ExposeSessionEnvironment *bool
 	SpawnHook                PowerShellSpawnHook
+	// Session is ToolsOptions.Session. pig additive (D671).
+	Session *sessionenv.Session
 }
 
 // WriteToolOptions is upstream's WriteToolOptions.
@@ -228,6 +233,8 @@ type ToolsOptions struct {
 	Ls         *LsToolOptions
 	// BinDir is <agentDir>/bin: grep and find resolve rg and fd there first, then on PATH, and download them when missing (upstream ensureTool); bash and powershell put it on PATH. Empty means PATH-only lookup and no downloads. It stands in for Pi's process-wide getBinDir().
 	BinDir string
+	// Session is the embedded session the shell tools run for; nil is the process. pig additive (D671).
+	Session *sessionenv.Session
 }
 
 // ToolsOptionsFromSettings builds the options a session passes for its settings: the command prefix, the live shell path and the image auto-resize flag. agentBinDir is ToolsOptions.BinDir.
@@ -266,7 +273,7 @@ func CreateBashTool(cwd string, options *BashToolOptions) *BashTool {
 	}
 	return &BashTool{
 		CWD: cwd, Operations: o.Operations, Settings: settings, CommandPrefix: o.CommandPrefix, BinDir: o.BinDir,
-		HideSessionEnvironment: o.ExposeSessionEnvironment != nil && !*o.ExposeSessionEnvironment, SpawnHook: o.SpawnHook,
+		HideSessionEnvironment: o.ExposeSessionEnvironment != nil && !*o.ExposeSessionEnvironment, SpawnHook: o.SpawnHook, Session: o.Session,
 	}
 }
 
@@ -278,7 +285,7 @@ func (p fixedShellPath) GetShellPath() (string, error) { return string(p), nil }
 // CreatePowerShellTool is upstream's createPowerShellTool (powershell.ts:59).
 func CreatePowerShellTool(cwd string, options *PowerShellToolOptions) *PowerShellTool {
 	o := orEmpty(options)
-	return &PowerShellTool{CWD: cwd, Operations: o.Operations, BinDir: o.BinDir, HideSessionEnvironment: o.ExposeSessionEnvironment != nil && !*o.ExposeSessionEnvironment, SpawnHook: o.SpawnHook}
+	return &PowerShellTool{CWD: cwd, Operations: o.Operations, BinDir: o.BinDir, HideSessionEnvironment: o.ExposeSessionEnvironment != nil && !*o.ExposeSessionEnvironment, SpawnHook: o.SpawnHook, Session: o.Session}
 }
 
 // processFileMutationQueue is upstream's module-level fileMutationQueues map (file-mutation-queue.ts:4): every edit and write tool made by the Create functions serialises through it, however many tools or sessions the process holds.
@@ -328,9 +335,9 @@ func CreateTool(name, cwd string, options *ToolsOptions) (agent.AgentTool, error
 	case "read":
 		return CreateReadTool(cwd, o.Read), nil
 	case "bash":
-		return CreateBashTool(cwd, withOption(o.Bash, func(b *BashToolOptions) { b.BinDir = o.BinDir })), nil
+		return CreateBashTool(cwd, withOption(o.Bash, func(b *BashToolOptions) { b.BinDir, b.Session = o.BinDir, o.Session })), nil
 	case "powershell":
-		return CreatePowerShellTool(cwd, withOption(o.Powershell, func(p *PowerShellToolOptions) { p.BinDir = o.BinDir })), nil
+		return CreatePowerShellTool(cwd, withOption(o.Powershell, func(p *PowerShellToolOptions) { p.BinDir, p.Session = o.BinDir, o.Session })), nil
 	case "edit":
 		return CreateEditTool(cwd, o.Edit), nil
 	case "write":
@@ -354,7 +361,7 @@ func CreateCodingTools(cwd string, options *ToolsOptions) []agent.AgentTool {
 	// Upstream order (Pi 0.87.1 createAllTools): read, bash, edit, write, then grep, find, ls.
 	return []agent.AgentTool{
 		CreateReadTool(cwd, o.Read),
-		CreateBashTool(cwd, withOption(o.Bash, func(b *BashToolOptions) { b.BinDir = o.BinDir })),
+		CreateBashTool(cwd, withOption(o.Bash, func(b *BashToolOptions) { b.BinDir, b.Session = o.BinDir, o.Session })),
 		CreateEditTool(cwd, o.Edit),
 		CreateWriteTool(cwd, o.Write),
 		CreateGrepTool(cwd, withOption(o.Grep, func(g *GrepToolOptions) { g.BinDir = o.BinDir })),
@@ -372,7 +379,7 @@ func CreateAllTools(cwd string, options *ToolsOptions) []agent.AgentTool {
 	coding := CreateCodingTools(cwd, options)
 	all := make([]agent.AgentTool, 0, len(coding)+1)
 	all = append(all, coding[:2]...) // read, bash
-	all = append(all, CreatePowerShellTool(cwd, withOption(o.Powershell, func(p *PowerShellToolOptions) { p.BinDir = o.BinDir })))
+	all = append(all, CreatePowerShellTool(cwd, withOption(o.Powershell, func(p *PowerShellToolOptions) { p.BinDir, p.Session = o.BinDir, o.Session })))
 	return append(all, coding[2:]...)
 }
 

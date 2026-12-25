@@ -6,6 +6,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // ─── Bash Tool ────────────────────────────────────────────────────────────────
@@ -43,6 +44,8 @@ type BashTool struct {
 	HideSessionEnvironment bool
 	// SpawnHook adjusts the command, working directory or environment before execution (upstream spawnHook). nil runs the command as built.
 	SpawnHook BashSpawnHook
+	// Session is the embedded session the commands run for; nil is the one the context carries, or the process. pig additive (D671).
+	Session *sessionenv.Session
 }
 
 func (t *BashTool) Name() string  { return "bash" }
@@ -73,7 +76,7 @@ func (t *BashTool) Execute(ctx context.Context, _ string, rawParams json.RawMess
 	if operations == nil {
 		operations = &LocalShellOperations{ShellName: "bash", ResolveShell: func() (ShellConfig, error) { return resolveShellConfig(t.Settings) }}
 	}
-	return executeShellTool(ctx, t.CWD, shellToolConfig{
+	return executeShellTool(sessionenv.With(ctx, t.Session), t.CWD, shellToolConfig{
 		name:                     "bash",
 		shellName:                "bash",
 		tempFilePrefix:           "pi-bash",

@@ -353,7 +353,7 @@ func (compat *providerCompat) UnmarshalJSON(data []byte) error {
 // ModelRegistry resolves model configurations from models.json and environment.
 // Mirrors upstream model-registry.ts.
 type ModelRegistry struct {
-	// env is the environment of an embedded session (pig additive (D671)); nil is the process environment. It is set before the registry is shared.
+	// env is the environment of an embedded session (pig additive (D671)); nil is the process environment. It never changes.
 	env        map[string]string
 	mu         sync.RWMutex
 	agentDir   string
@@ -526,8 +526,13 @@ func (listener *modelRegistryChangeListener) close() {
 }
 
 // NewModelRegistry creates a registry, loading from <agent-dir>/models.json if present.
-func NewModelRegistry(agentDir string) *ModelRegistry {
-	r := &ModelRegistry{agentDir: agentDir, modelsStore: defaultModelsStore(agentDir)}
+func NewModelRegistry(agentDir string) *ModelRegistry { return NewModelRegistryWithEnv(agentDir, nil) }
+
+// NewModelRegistryWithEnv is [NewModelRegistry] for an embedded session: provider credentials, configuration values and
+// request settings read env before the process environment.
+// pig additive (D671): Pi has one session per process and reads process.env.
+func NewModelRegistryWithEnv(agentDir string, env map[string]string) *ModelRegistry {
+	r := &ModelRegistry{env: env, agentDir: agentDir, modelsStore: defaultModelsStore(agentDir)}
 	r.load()
 	return r
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // ReloadResourceSnapshot is the recomputed settings/resource view used by
@@ -131,7 +132,9 @@ func (m *InteractiveMode) refreshAgentTools() []error {
 }
 
 func (m *InteractiveMode) buildAgentTools() ([]agent.AgentTool, []error) {
-	builtin := tools.CreateAllTools(m.opts.CWD, tools.ToolsOptionsFromSettings(m.opts.Settings, filepath.Join(m.opts.AgentDir, "bin")))
+	options := tools.ToolsOptionsFromSettings(m.opts.Settings, filepath.Join(m.opts.AgentDir, "bin"))
+	options.Session = sessionenv.From(m.runCtx) // pig additive (D671)
+	builtin := tools.CreateAllTools(m.opts.CWD, options)
 	// An explicit tool set (--tools, or an extension's setActiveTools) names the
 	// active built-ins itself; the startup default set applies only without one.
 	active := m.opts.ActiveBuiltinTools

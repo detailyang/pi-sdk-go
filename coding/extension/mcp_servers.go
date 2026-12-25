@@ -489,11 +489,15 @@ func mustObjectMap(raw json.RawMessage) map[string]json.RawMessage {
 // expansion; the stored config keeps the reference.
 //
 // pig divergence (D156): Pi uses the URL as written (Pi #10654).
-func ExpandMcpURL(raw string) string {
-	if configvalue.IsCommandConfigValue(raw) || !configvalue.IsConfigValueConfigured(raw, nil) {
+func ExpandMcpURL(raw string) string { return ExpandMcpURLIn(raw, nil) }
+
+// ExpandMcpURLIn is [ExpandMcpURL] with env read before the process environment.
+// pig additive (D671): an embedded session has its own environment.
+func ExpandMcpURLIn(raw string, env map[string]string) string {
+	if configvalue.IsCommandConfigValue(raw) || !configvalue.IsConfigValueConfigured(raw, env) {
 		return raw
 	}
-	return configvalue.Resolve(raw, nil)
+	return configvalue.Resolve(raw, env)
 }
 
 // decodeMcpServerConfig reads the members the host uses from a validated entry. Validation checks only the members of the entry's transport, so a member of the other transport (or an unused one) with a value of another type is ignored, as it is in Pi's untyped object.

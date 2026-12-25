@@ -125,12 +125,12 @@ func (s *nativeCredentialSnapshot) Delete(ctx context.Context, providerID string
 }
 
 func (p *nativeProviderProxy) checkAuth(ctx context.Context, credential *ai.Credential) (*ai.AuthCheck, error) {
-	return ai.CheckProviderAuth(ctx, p.declaration.ID, p.auth(ctx), &nativeCredentialSnapshot{value: credential, providerID: p.declaration.ID}, ai.DefaultProviderAuthContext())
+	return ai.CheckProviderAuth(ctx, p.declaration.ID, p.auth(ctx), &nativeCredentialSnapshot{value: credential, providerID: p.declaration.ID}, p.authContext())
 }
 
 // resolveAuth is Pi's resolveProviderAuth over the registry's credential store (auth/resolve.ts:46-117): the provider's callbacks (apiKey resolve and check, toAuth) get ctx, a runtime key is resolved before the stored credential is read, a still-valid credential takes no lock, and only an expiring OAuth credential's re-check and refresh run under the store's modify, with the fifteen-second refresh timeout and without ctx (refreshStoredOAuthCredential). A caller whose ctx ended returns at once; a refresh that has started finishes and is saved, and the store tracks it for the exit to wait for.
 func (p *nativeProviderProxy) resolveAuth(ctx context.Context, credentials ai.CredentialStore, overrides ai.AuthResolutionOverrides) (*ai.AuthResult, error) {
-	return ai.ResolveProviderAuth(ctx, p.declaration.ID, p.auth(ctx), credentials, ai.DefaultProviderAuthContext(), overrides)
+	return ai.ResolveProviderAuth(ctx, p.declaration.ID, p.auth(ctx), credentials, p.authContext(), overrides)
 }
 func (p *nativeProviderProxy) refreshCredential(ctx context.Context, credential *ai.Credential) (*ai.Credential, *ai.Credential, error) {
 	auth := p.auth(ctx)
@@ -154,9 +154,18 @@ func (p *nativeProviderProxy) refreshCredential(ctx context.Context, credential 
 	if credential != nil && credential.Type != ai.CredentialAPIKey {
 		credential = nil
 	}
-	result, err := auth.APIKey.Resolve(ctx, ai.APIKeyAuthInput{Ctx: ai.DefaultProviderAuthContext(), Credential: credential})
+	result, err := auth.APIKey.Resolve(ctx, ai.APIKeyAuthInput{Ctx: p.authContext(), Credential: credential})
 	if err != nil || result == nil {
 		return nil, nil, err
 	}
 	return &ai.Credential{Type: ai.CredentialAPIKey, Key: result.Auth.APIKey, Env: result.Env}, nil, nil
+}
+
+// authContext is where the provider's authentication reads the environment.
+// pig additive (D671): an embedded session has its own.
+func (p *nativeProviderProxy) authContext() ai.AuthContext {
+	if p.host == nil {
+		return ai.DefaultProviderAuthContext()
+	}
+	return ai.ProviderAuthContextFor(p.host.session.Overlay())
 }

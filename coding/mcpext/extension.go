@@ -21,6 +21,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/jsstring/localecompare"
 	"github.com/Pi-in-Go/PiG/internal/nodepath"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/internal/sortx"
 	"github.com/Pi-in-Go/PiG/mcp"
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
@@ -127,6 +128,8 @@ type Options struct {
 	LoadConfig func(ctx context.Context) LoadedMcpConfig
 	// CreateTransport defaults to stdio and streamable HTTP transports built from the server config.
 	CreateTransport TransportFactory
+	// Session is the embedded session whose environment the servers and their configs read; nil is the process (pig additive (D671)).
+	Session *sessionenv.Session
 	// Credentials defaults to `mcp-auth.json` in the agent directory.
 	Credentials *McpOAuthCredentialStore
 	// LogPath is the file server log messages are appended to. Defaults to `mcp.log` in the agent directory.
@@ -981,14 +984,17 @@ func (e *Extension) createConnection(s *server, isCurrent func() bool) (*Connect
 	e.mu.Lock()
 	cwd := e.sessionCwd
 	e.mu.Unlock()
-	createTransport := e.options.CreateTransport
-	if createTransport == nil {
-		createTransport = CreateDefaultTransport
+	createServerTransport := e.options.CreateTransport
+	if createServerTransport == nil {
+		createServerTransport = func(entry McpServerEntry, cwd string, authProvider mcp.AuthProvider) (mcp.Transport, error) {
+			return createTransport(entry, cwd, authProvider, e.options.Session)
+		}
 	}
 	connection, err := NewConnection(ConnectionOptions{
 		Entry:           s.entry,
 		Cwd:             cwd,
-		CreateTransport: createTransport,
+		CreateTransport: createServerTransport,
+		Session:         e.options.Session,
 		Credentials:     e.getCredentials(),
 		ProviderToken: func(ctx context.Context, provider string) string {
 			e.mu.Lock()

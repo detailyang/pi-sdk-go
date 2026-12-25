@@ -16,6 +16,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/imageprocessing"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -761,7 +762,7 @@ func (m *InteractiveMode) handleBashCommand(ctx context.Context, command string,
 		var res BashResult
 		if err == nil {
 			if operations == nil {
-				operations = tools.CreateLocalBashOperations(&tools.LocalBashOptions{ShellPath: shellPath, BinDir: filepath.Join(agentDir, "bin")})
+				operations = tools.CreateLocalBashOperations(&tools.LocalBashOptions{ShellPath: shellPath, BinDir: filepath.Join(agentDir, "bin"), Session: sessionenv.From(m.runCtx)})
 			}
 			res, err = tools.ExecuteBashWithOperations(task.ctx, resolvedCommand, cwd, operations, BashExecOptions{
 				// interactive-mode.ts handleBashCommand: each chunk is appended to the block and a render is requested; requestRender coalesces the

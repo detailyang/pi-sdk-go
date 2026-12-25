@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 
-// Package sessionenv carries the environment of one embedded session.
+// Package sessionenv is the process state of one embedded session: its
+// environment, and the identity its child processes are tracked under.
 //
 // Pi runs one session per process, so process.env is the session's
-// environment. A program that embeds several sessions in one process gives
-// each its own: the environment travels in the context, and everything that
-// would read process.env for the session, or start a child with it, reads it
-// here. A context without one means the process environment, as in Pi.
+// environment and a process exit ends its children. A program that embeds
+// several sessions in one process gives each a [Session]. The services and
+// tools of the session hold it, and it travels in the context below a tool
+// call. No Session means the process's own state, as in Pi.
 //
 // pig additive (D671): Pi has no in-process embedding with separate environments.
 package sessionenv
@@ -20,24 +21,58 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 )
 
-type key struct{}
+// Session is one embedded session. A nil *Session is the process itself.
+type Session struct{ env []string }
 
-// With returns ctx carrying env, KEY=VALUE entries that replace the process
-// environment for the session. A later entry of the same name wins. A nil env
-// returns ctx unchanged; an empty one is an empty environment.
-func With(ctx context.Context, env []string) context.Context {
-	if env == nil {
-		return ctx
+// New returns a session whose environment is env, KEY=VALUE entries that
+// replace the process environment. A later entry of the same name wins.
+func New(env []string) *Session { return &Session{env: normalize(env)} }
+
+// Environ is the session's environment. The caller owns the slice.
+func (s *Session) Environ() []string {
+	if s == nil {
+		return nodespawn.ProcessEnv()
 	}
-	return context.WithValue(ctx, key{}, Normalize(env))
+	return slices.Clone(s.env)
 }
 
-// Normalize returns env with one entry per name, at its first position with
-// its last value. Entries without "=" are dropped. Nil stays nil.
-func Normalize(env []string) []string {
-	if env == nil {
+// Lookup is os.LookupEnv for the session.
+func (s *Session) Lookup(name string) (string, bool) {
+	if s == nil {
+		return os.LookupEnv(name)
+	}
+	for _, entry := range s.env {
+		if k, v, _ := strings.Cut(entry, "="); k == name {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// Overlay is the entries whose value differs from the process environment:
+// what a reader that falls back to the process environment has to be given.
+// It is nil when there are none.
+func (s *Session) Overlay() map[string]string {
+	if s == nil {
 		return nil
 	}
+	var out map[string]string
+	for _, entry := range s.env {
+		k, v, _ := strings.Cut(entry, "=")
+		if process, ok := os.LookupEnv(k); ok && process == v {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// normalize returns env with one entry per name, at its first position with
+// its last value. Entries without "=" or a name are dropped.
+func normalize(env []string) []string {
 	out := make([]string, 0, len(env))
 	index := make(map[string]int, len(env))
 	for _, entry := range env {
@@ -55,32 +90,21 @@ func Normalize(env []string) []string {
 	return out
 }
 
-// From returns the session's environment, or false when ctx carries none.
-// The caller owns the slice.
-func From(ctx context.Context) ([]string, bool) {
-	env, ok := ctx.Value(key{}).([]string)
-	return slices.Clone(env), ok
+type key struct{}
+
+// With returns ctx carrying s; a nil s returns ctx unchanged.
+func With(ctx context.Context, s *Session) context.Context {
+	if s == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, key{}, s)
 }
 
-// Environ is the session's environment, or the process's when ctx carries
-// none. The caller owns the slice.
-func Environ(ctx context.Context) []string {
-	if env, ok := From(ctx); ok {
-		return env
+// From is the session ctx carries, or nil. A nil ctx carries none.
+func From(ctx context.Context) *Session {
+	if ctx == nil {
+		return nil
 	}
-	return nodespawn.ProcessEnv()
-}
-
-// Lookup is os.LookupEnv for the session.
-func Lookup(ctx context.Context, name string) (string, bool) {
-	env, ok := ctx.Value(key{}).([]string)
-	if !ok {
-		return os.LookupEnv(name)
-	}
-	for _, entry := range env {
-		if k, v, _ := strings.Cut(entry, "="); k == name {
-			return v, true
-		}
-	}
-	return "", false
+	s, _ := ctx.Value(key{}).(*Session)
+	return s
 }

@@ -23,7 +23,7 @@ func TestTrackedShellKillsAStartedShell(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestDetachedChildSleepHelper$")
 	cmd.Env = append(os.Environ(), detachedChildSleepEnv+"=1")
 	setProcessGroup(cmd)
-	if err := startTrackedShell(cmd); err != nil {
+	if err := startTrackedShell(cmd, nil); err != nil {
 		t.Fatal(err)
 	}
 	defer releaseProcessGroup(cmd.Process)

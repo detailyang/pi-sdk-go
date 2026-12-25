@@ -355,7 +355,7 @@ func (r *ModelRegistry) ExtensionProviderAuth(ctx context.Context, providerID st
 	} else if auth.APIKey == nil {
 		auth.APIKey = ai.EnvAPIKeyAuth("API key")
 	}
-	return ai.ResolveProviderAuth(ctx, providerID, auth, credentials, ai.DefaultProviderAuthContext(), ai.AuthResolutionOverrides{})
+	return ai.ResolveProviderAuth(ctx, providerID, auth, credentials, r.authContext(), ai.AuthResolutionOverrides{})
 }
 
 // ExtensionRefresh mirrors upstream ModelRuntime.refresh: reload models.json,

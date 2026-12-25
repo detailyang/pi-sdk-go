@@ -4,6 +4,8 @@ import (
 	"os"
 	"slices"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 // trackedDetachedChildren are the shells a bash tool call started in their own process group. They are killed when
@@ -12,18 +14,21 @@ import (
 // spawning is read-locked from before a shell starts until it is tracked; KillTrackedDetachedChildren takes it for
 // writing first, so the kill sees every shell that exists. Pi's single thread spawns and tracks in one turn, so its handlers never see that window.
 var trackedDetachedChildren = struct {
-	spawning  sync.RWMutex
-	mu        sync.Mutex
-	processes map[*os.Process]struct{}
-}{processes: map[*os.Process]struct{}{}}
+	spawning sync.RWMutex
+	mu       sync.Mutex
+	// processes maps each shell to the embedded session it belongs to, nil for the process (pig additive (D671)).
+	processes map[*os.Process]*sessionenv.Session
+}{processes: map[*os.Process]*sessionenv.Session{}}
 
 // TrackDetachedChild records a detached child process so KillTrackedDetachedChildren can kill it.
 //
 // Ports packages/coding-agent/src/utils/shell.ts (trackDetachedChildPid).
-func TrackDetachedChild(process *os.Process) {
+func TrackDetachedChild(process *os.Process) { trackDetachedChild(process, nil) }
+
+func trackDetachedChild(process *os.Process, session *sessionenv.Session) {
 	trackedDetachedChildren.mu.Lock()
 	defer trackedDetachedChildren.mu.Unlock()
-	trackedDetachedChildren.processes[process] = struct{}{}
+	trackedDetachedChildren.processes[process] = session
 }
 
 // UntrackDetachedChild forgets a detached child process that has ended.
@@ -56,6 +61,27 @@ func KillTrackedDetachedChildren() {
 	for _, cleanup := range exitCleanups() {
 		cleanup()
 	}
+}
+
+// KillSessionDetachedChildren is [KillTrackedDetachedChildren] for the end of one embedded session: it kills the process
+// tree of the shells that session started and leaves every other session's running.
+// pig additive (D671): Pi's process exit, which ends its one session's children, is not the end of an embedding program.
+func KillSessionDetachedChildren(session *sessionenv.Session) {
+	if session == nil {
+		return
+	}
+	trackedDetachedChildren.spawning.Lock()
+	trackedDetachedChildren.mu.Lock()
+	var processes []*os.Process
+	for process, owner := range trackedDetachedChildren.processes {
+		if owner == session {
+			processes = append(processes, process)
+			delete(trackedDetachedChildren.processes, process)
+		}
+	}
+	trackedDetachedChildren.mu.Unlock()
+	trackedDetachedChildren.spawning.Unlock()
+	killTrackedProcessGroups(processes)
 }
 
 var (
