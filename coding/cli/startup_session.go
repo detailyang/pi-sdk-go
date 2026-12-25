@@ -124,6 +124,16 @@ func resolveStartupSessionSelection(flags Args, launchCWD, sessionDir string) (s
 // resolveStartupSessionSelectionIn is resolveStartupSessionSelection for a launch directory that is already canonical, such as
 // canonicalProcessCWD's.
 func resolveStartupSessionSelectionIn(flags Args, launchCWD, sessionDir string) (startupSessionSelection, error) {
+	return resolveStartupSessionSelectionWarning(flags, launchCWD, sessionDir, func(id string) {
+		color := chalkColorLevel(environMap(os.Environ()), os.Args[1:], term.IsTerminal(int(os.Stdout.Fd()))) > 0
+		fmt.Fprintln(os.Stderr, formatSessionCreationWarning(id, color))
+	})
+}
+
+// resolveStartupSessionSelectionWarning reports an unknown --session-id, which names a new session, to created.
+//
+// pig additive (D671).
+func resolveStartupSessionSelectionWarning(flags Args, launchCWD, sessionDir string, created func(id string)) (startupSessionSelection, error) {
 	selection := startupSessionSelection{runtimeCWD: launchCWD, sessionDir: sessionDir}
 	if flags.NoSession || flags.Help || flags.ListModels != "" || flags.ListModelsAll || flags.Resume {
 		return selection, nil
@@ -180,8 +190,7 @@ func resolveStartupSessionSelectionIn(flags Args, launchCWD, sessionDir string) 
 	case flags.SessionID != "":
 		selection.resumePath = manager.FindByID(flags.SessionID)
 		if selection.resumePath == "" {
-			color := chalkColorLevel(environMap(os.Environ()), os.Args[1:], term.IsTerminal(int(os.Stdout.Fd()))) > 0
-			fmt.Fprintln(os.Stderr, formatSessionCreationWarning(flags.SessionID, color))
+			created(flags.SessionID)
 		}
 	}
 

@@ -190,7 +190,9 @@ func startEmbedded(ctx context.Context, session *sessionenv.Session, options Emb
 			return nil, err
 		}
 	}
-	startup, err := resolveStartupSessionSelectionIn(flags, options.CWD, sessionDir)
+	startup, err := resolveStartupSessionSelectionWarning(flags, options.CWD, sessionDir, func(id string) {
+		_, _ = fmt.Fprintln(options.Stderr, formatSessionCreationWarning(id, false))
+	})
 	if err != nil {
 		return nil, err
 	}
