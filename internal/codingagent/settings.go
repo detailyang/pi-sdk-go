@@ -2194,6 +2194,9 @@ func DefaultAgentDir() string {
 
 // ResolveDefaultAgentDir is [DefaultAgentDir] with an error, never a relative path, when the home directory is needed and unavailable.
 func ResolveDefaultAgentDir() (string, error) {
+	if dir := embedderAgentDir.Load(); dir != nil {
+		return *dir, nil
+	}
 	if configured := os.Getenv(agentDirEnvName()); configured != "" {
 		return ExpandTildePath(configured), nil
 	}

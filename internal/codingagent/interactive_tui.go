@@ -126,7 +126,7 @@ func (m *InteractiveMode) startTerminal(enterAltScreen bool) (restore func(), dr
 	if enterAltScreen {
 		m.altScreen.BeforeTerminalStart()
 	}
-	restore, drain, err = tui.EnterRawModeWithDrain()
+	restore, drain, err = m.enterRawMode()
 	if err != nil && enterAltScreen {
 		// The terminal did not start: leave the screen entered for it.
 		m.altScreen.StopWithOptions(tui.StopOptions{PreserveScreen: true})
@@ -523,7 +523,7 @@ func (m *InteractiveMode) stopInteractiveTui() {
 	}
 	m.endTerminalStop(stopTx, m.exitEndsAtStop())
 	if m.frontendCloseErr != nil {
-		fmt.Fprintf(os.Stderr, "Closing native rendering failed: %v\n", m.frontendCloseErr)
+		fmt.Fprintf(m.stderr(), "Closing native rendering failed: %v\n", m.frontendCloseErr)
 	}
 	// The fullscreen transcript view is owned here, not by the renderer's
 	// implicitScrollView, so its scrollbar-hide timer must be disposed by the
@@ -684,6 +684,8 @@ func (m *InteractiveMode) checkShutdownRequested() {
 // in exit.log; an extension's timer can end an idle session this way.
 // pig additive (D102): Pi leaves no trace.
 func (m *InteractiveMode) shutdownForExtension() {
-	RecordEnding(m.opts.AgentDir, "extension requested shutdown (ctx.shutdown())")
+	if m.opts.Embedding == nil {
+		RecordEnding(m.opts.AgentDir, "extension requested shutdown (ctx.shutdown())")
+	}
 	m.requestShutdown()
 }

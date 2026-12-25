@@ -7,7 +7,6 @@ import (
 	"io"
 	"maps"
 	"math"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -207,7 +206,7 @@ func newTuiSurface(out io.Writer, session frontend.Session, onApplyError func(er
 	t := &TuiSurface{
 		out:                stdoutWriter(out),
 		terminalBackground: &terminalBackgroundQueries{},
-		showHardwareCursor: os.Getenv("PI_HARDWARE_CURSOR") == "1",
+		showHardwareCursor: Getenv("PI_HARDWARE_CURSOR") == "1",
 		now:                time.Now,
 		afterFunc: func(d time.Duration, fn func()) stoppableTimer {
 			return time.AfterFunc(d, fn)

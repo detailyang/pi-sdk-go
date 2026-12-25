@@ -897,7 +897,7 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 						return err
 					}
 					m.reloadIssues = append(m.reloadIssues, "[extension] SDK staging failed: "+err.Error())
-					fmt.Fprintf(os.Stderr, "extension SDK staging: %v\n", err)
+					fmt.Fprintf(m.stderr(), "extension SDK staging: %v\n", err)
 				}
 			}
 			resetLogin := m.opts.SubprocessHost == nil
@@ -934,7 +934,7 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 					m.extensionConflicts = DetectExtensionConflicts(orderedExts)
 					for _, err := range m.replaceExtensionRunner(reloadedExts) {
 						m.reloadIssues = append(m.reloadIssues, "[tool] "+err.Error())
-						fmt.Fprintf(os.Stderr, "tool reload: %v\n", err)
+						fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
 					}
 				}
 			} else {
@@ -943,12 +943,12 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 					m.extensionConflicts = DetectExtensionConflicts(m.opts.BuiltinExtensions)
 					for _, err := range m.replaceExtensionRunner(nil) {
 						m.reloadIssues = append(m.reloadIssues, "[tool] "+err.Error())
-						fmt.Fprintf(os.Stderr, "tool reload: %v\n", err)
+						fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
 					}
 				} else {
 					for _, err := range m.refreshToolsAfterReload() {
 						m.reloadIssues = append(m.reloadIssues, "[tool] "+err.Error())
-						fmt.Fprintf(os.Stderr, "tool reload: %v\n", err)
+						fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
 					}
 				}
 			}

@@ -6,7 +6,6 @@
 package tui
 
 import (
-	"os"
 	"strconv"
 	"strings"
 
@@ -28,7 +27,7 @@ const minRowsSavedByScrolling = 3
 // such terminal gets Pi's bytes, every changed row drawn.
 // pig divergence (D205): Pi never scrolls a region.
 func scrollRegionsUsable() bool {
-	return scrollRegionsUsableIn(os.Getenv)
+	return scrollRegionsUsableIn(Getenv)
 }
 
 // scrollRegionsUsableIn is scrollRegionsUsable on the environment getenv reads.
@@ -46,7 +45,7 @@ func scrollRegionsUsableIn(getenv func(string) string) bool {
 // synchronizedUpdatesTrusted reports whether the terminal PiG runs in is trusted to show a frame at once at its end (synchronized updates, mode 2026: the bracket every frame is written in). Frames drawn more often than Pi draws them (FramePacing) need it: a terminal that ignores the bracket would show their rows as they arrive.
 // pig additive (D625): Pi never asks which terminal it runs in before it schedules a frame.
 func synchronizedUpdatesTrusted() bool {
-	return synchronizedUpdatesTrustedIn(os.Getenv)
+	return synchronizedUpdatesTrustedIn(Getenv)
 }
 
 // synchronizedUpdatesRelease is the positive list behind synchronizedUpdatesTrustedIn, by the name a terminal gives itself in TERM_PROGRAM (lower case): the first release that implements mode 2026, as the leading numbers of the TERM_PROGRAM_VERSION that release states, and whether the terminal must state a version to be trusted. The record (D625) names the source of every release.

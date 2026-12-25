@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 )
@@ -102,10 +101,10 @@ func (m *InteractiveMode) awaitExtensionUI(ctx context.Context, work func(contex
 	// upstream: packages/coding-agent/src/modes/interactive/interactive-mode.ts:shutdown
 	go func() {
 		defer close(done)
-		defer RecoverUncaught()
+		defer m.recoverUncaught()
 		result = work(workCtx)
 	}()
-	if err := m.inputLoopUntil(ctx, os.Stdin, done); err != nil {
+	if err := m.inputLoopUntil(ctx, m.stdin(), done); err != nil {
 		return err
 	}
 	if m.tuiTornDown {

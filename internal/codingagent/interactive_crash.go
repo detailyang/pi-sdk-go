@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
-	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -161,7 +160,7 @@ func (m *InteractiveMode) requestedExitError() error {
 // is reported as a regular crash (Pi 402b2134e4, #12701).
 func (m *InteractiveMode) uncaughtCrash(value any, stack []byte, stderr io.Writer) {
 	// Upstream kills the tracked detached children before it reports: the exit skips the cancellation that stops them.
-	tools.KillTrackedDetachedChildren()
+	m.killDetachedChildren()
 	if failure, ok := value.(error); ok && extension.ErrorStack(failure) != "" {
 		stack = []byte(extension.ErrorStack(failure))
 		_, _ = fmt.Fprintf(stderr, "%s exiting due to uncaughtException:\n%s\n", AppName, stack)

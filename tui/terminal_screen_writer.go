@@ -85,9 +85,9 @@ func SetScreenWriter(writer bool) {
 	screenWriterMu.Lock()
 	defer screenWriterMu.Unlock()
 	screenWriterChoice = choice
-	if screenWriterWanted(os.Getenv, choice) {
+	if screenWriterWanted(Getenv, choice) {
 		if processTerminal.screen.Load() == nil {
-			processTerminal.screen.Store(buildTerminalScreenWriter(processTerminal, os.Getenv))
+			processTerminal.screen.Store(buildTerminalScreenWriter(processTerminal, Getenv))
 		}
 		return
 	}

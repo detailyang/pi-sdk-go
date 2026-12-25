@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"runtime"
 )
 
@@ -10,7 +9,7 @@ const nativeShiftEnterSequence = "\x1b[13;2u"
 
 // IsAppleTerminalSession mirrors terminal.ts isAppleTerminalSession.
 func IsAppleTerminalSession() bool {
-	return isAppleTerminalSessionFor(runtime.GOOS, os.Getenv("TERM_PROGRAM"))
+	return isAppleTerminalSessionFor(runtime.GOOS, Getenv("TERM_PROGRAM"))
 }
 
 func isAppleTerminalSessionFor(goos, termProgram string) bool {
@@ -45,7 +44,7 @@ func NormalizeAppleTerminalInput(data string, isAppleTerminal, isShiftPressed bo
 // OS whether Shift is held. Pig's input loops split sequences outside
 // ProcessTerminal, so each loop calls this before dispatch.
 func NormalizeProcessInputSequence(sequence string) string {
-	return normalizeProcessInputSequenceFor(sequence, runtime.GOOS, os.Getenv("TERM_PROGRAM"), IsNativeModifierPressed)
+	return normalizeProcessInputSequenceFor(sequence, runtime.GOOS, Getenv("TERM_PROGRAM"), IsNativeModifierPressed)
 }
 
 func normalizeProcessInputSequenceFor(sequence, goos, termProgram string, isModifierPressed func(ModifierKey) bool) string {

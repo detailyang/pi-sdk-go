@@ -11,7 +11,11 @@ import (
 )
 
 // interactiveRuntime adapts *coding.Runtime to the Session replacement contract of InteractiveMode.
-type interactiveRuntime struct{ rt *coding.Runtime }
+type interactiveRuntime struct {
+	rt *coding.Runtime
+	// embedded: the program goes on after the session (pig additive (D671)).
+	embedded bool
+}
 
 func (r interactiveRuntime) NewSession(ctx context.Context, options *extension.NewSessionOptions) (extension.CancelledResult, error) {
 	return r.rt.NewSession(ctx, options)
@@ -49,6 +53,16 @@ func (r interactiveRuntime) EmitQuitShutdown() { r.rt.EmitQuitShutdown() }
 
 // EmitQuitShutdownAfterStop is the dispose of the quit by keys, which runs after the TUI stopped (Pi: this.stop(), then `await this.runtimeHost.dispose()`, interactive-mode.ts shutdown).
 func (r interactiveRuntime) EmitQuitShutdownAfterStop() {
+	if r.embedded {
+		r.rt.EmitQuitShutdownEmbedded(func() {
+			session := r.rt.Session()
+			session.Dispose()
+			if host := session.ExtensionHost(); host != nil {
+				go host.TerminateProcesses() // on its own: the host's shutdown joins the goroutine that reports the drained loop
+			}
+		})
+		return
+	}
 	r.rt.EmitQuitShutdownAfterInputEnd(func() { exitAtDrainedQuit(r.rt.Session()) })
 }
 

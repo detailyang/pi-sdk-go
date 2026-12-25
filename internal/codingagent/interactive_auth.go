@@ -178,7 +178,7 @@ func (m *InteractiveMode) newLoginDialog(name string, cancel func(), titleOverri
 		}
 	}, "", titleOverride...)
 	dialog.SetMaskSecretInput(m.maskSecretInput())
-	dialog.SetCopyToClipboard(copyToClipboard, m.requestRender)
+	dialog.SetCopyToClipboard(m.effectiveCopyClipboard(), m.requestRender)
 	dialog.SetOpenBrowser(OpenBrowser)
 	return dialog
 }

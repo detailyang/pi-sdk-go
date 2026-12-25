@@ -27,6 +27,12 @@ import (
 // exitIfDeadTerminal bypasses terminal restoration on a disconnected terminal. A PTY master close can surface as EOF from the input reader; querying the terminal then reports the dead-device error without writing restore sequences.
 // Ports packages/coding-agent/src/modes/interactive/interactive-mode.ts (emergencyTerminalExit).
 func (m *InteractiveMode) exitIfDeadTerminal(err error) {
+	if m.opts.Embedding != nil {
+		if errors.Is(err, io.EOF) || isDeadTerminalError(err) {
+			m.embeddedTerminalGone(err)
+		}
+		return
+	}
 	cause := err
 	if errors.Is(err, io.EOF) {
 		// The reader turns a read that fails with EIO on a hung-up terminal into EOF. When the output terminal is hung up
@@ -498,6 +504,9 @@ func (m *InteractiveMode) startTerminalInput(ctx context.Context, source io.Read
 	if file, ok := source.(*os.File); ok {
 		owner.router = m.newTerminalInputRouter(ctx, m.inputReadCh, m.inputErrCh, true)
 		owner.reader = newHeldInteractiveTerminalReader(ctx, file, owner.router, m.inputHold)
+		if e := m.opts.Embedding; e != nil {
+			owner.reader.terminal = e.terminal
+		}
 		m.inputReader = owner.reader
 		return
 	}
@@ -558,7 +567,12 @@ type terminalInputRouter struct {
 
 func (m *InteractiveMode) newTerminalInputRouter(ctx context.Context, readCh chan<- inputChunk, errCh chan<- error, terminal bool) *terminalInputRouter {
 	r := &terminalInputRouter{m: m, ctx: ctx, readCh: readCh, errCh: errCh, terminal: terminal, settled: make(chan struct{}, 1)}
-	r.input = tui.NewTerminalInput(func(sequence string) { r.held = append(r.held, normalizeInputSequence(sequence)) })
+	hold := func(sequence string) { r.held = append(r.held, normalizeInputSequence(sequence)) }
+	if e := m.opts.Embedding; e != nil {
+		r.input = e.terminal.NewTerminalInput(hold)
+	} else {
+		r.input = tui.NewTerminalInput(hold)
+	}
 	r.input.SetSequenceBarrier(r.routeHeld)
 	return r
 }

@@ -3,12 +3,11 @@ package tui
 // Ports packages/tui/src/terminal.ts (the escape and negotiation timers of ProcessTerminal's stdin buffer).
 
 import (
-	"os"
 	"time"
 )
 
 func newProcessStdinBuffer() *StdinBuffer {
-	return NewStdinBuffer(StdinBufferOptions{EscapeTimeout: nodeTimerDelay(ResolveEscapeTimeoutMs(os.Getenv))})
+	return NewStdinBuffer(StdinBufferOptions{EscapeTimeout: nodeTimerDelay(ResolveEscapeTimeoutMs(Getenv))})
 }
 
 // inputTimer belongs to its input-loop owner; cancellation never dispatches a callback on another goroutine.

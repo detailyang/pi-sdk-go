@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"strconv"
 	"strings"
 )
@@ -299,5 +298,5 @@ func matchesRawBackspace(data string, expectedModifier int) bool {
 }
 
 func isLocalWindowsTerminalSession() bool {
-	return os.Getenv("WT_SESSION") != "" && os.Getenv("SSH_CONNECTION") == "" && os.Getenv("SSH_CLIENT") == "" && os.Getenv("SSH_TTY") == ""
+	return Getenv("WT_SESSION") != "" && Getenv("SSH_CONNECTION") == "" && Getenv("SSH_CLIENT") == "" && Getenv("SSH_TTY") == ""
 }

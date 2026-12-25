@@ -50,7 +50,7 @@ const (
 // A program that reports must not pass the token on: a child that kept it could replace the parent's command or,
 // if it runs with fewer rights, register one that later runs with the user's full rights.
 func TakeProgramResumeToken() string {
-	token := os.Getenv(ProgramResumeTokenEnv)
+	token := Getenv(ProgramResumeTokenEnv)
 	_ = os.Unsetenv(ProgramResumeTokenEnv)
 	return token
 }

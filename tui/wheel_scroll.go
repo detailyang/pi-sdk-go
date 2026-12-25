@@ -4,7 +4,6 @@ package tui
 
 import (
 	"math"
-	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -34,7 +33,7 @@ func terminalAcceleratesWheel() bool {
 		return false
 	}
 	for _, name := range []string{"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"} {
-		if _, set := os.LookupEnv(name); set {
+		if _, set := lookupEnv(name); set {
 			return false
 		}
 	}

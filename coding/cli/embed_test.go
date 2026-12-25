@@ -108,7 +108,7 @@ func embedAgentDir(t *testing.T, url string) string {
 	return dir
 }
 
-func startEmbedded(t *testing.T, ctx context.Context, options EmbeddedSession) *embedClient {
+func startEmbeddedClient(t *testing.T, ctx context.Context, options EmbeddedSession) *embedClient {
 	t.Helper()
 	SetupEmbedding(EmbedProcess{ConfigRoot: filepath.Join(os.TempDir(), "pig-embed-test"), UsePiDirs: false})
 	inR, inW := io.Pipe()
@@ -204,7 +204,7 @@ func TestEmbeddedSessionsAreIsolated(t *testing.T) {
 		cwd := t.TempDir()
 		wg.Go(func() {
 			key, who := fmt.Sprintf("key-%d", i), fmt.Sprintf("agent-%d", i)
-			c := startEmbedded(t, t.Context(), EmbeddedSession{
+			c := startEmbeddedClient(t, t.Context(), EmbeddedSession{
 				Args: []string{"--model", "fake/m", "--session-dir", filepath.Join(cwd, "s"), "--session-id", who}, CWD: cwd, AgentDir: agentDir, Env: embedEnv(key, who),
 			})
 			for round := range 3 {
@@ -238,12 +238,12 @@ func TestEmbeddedSessionResumesItsTranscript(t *testing.T) {
 	model := newEmbedModel(t)
 	agentDir, cwd := embedAgentDir(t, model.URL), t.TempDir()
 	options := EmbeddedSession{Args: []string{"--model", "fake/m", "--session-dir", filepath.Join(cwd, "s"), "--session-id", "again"}, CWD: cwd, AgentDir: agentDir, Env: embedEnv("k", "w")}
-	first := startEmbedded(t, t.Context(), options)
+	first := startEmbeddedClient(t, t.Context(), options)
 	first.ask("one")
 	if err := first.close(); err != nil {
 		t.Fatal(err)
 	}
-	second := startEmbedded(t, t.Context(), options)
+	second := startEmbeddedClient(t, t.Context(), options)
 	// system, one, its answer, count
 	if answer := second.ask("count"); answer != "messages:4" {
 		t.Errorf("resumed session answered %q, want messages:4", answer)
@@ -259,7 +259,7 @@ func TestEndingAnEmbeddedSessionKillsOnlyItsShells(t *testing.T) {
 	start := func(who string) (*embedClient, string, context.CancelFunc) {
 		cwd := t.TempDir()
 		ctx, cancel := context.WithCancel(t.Context())
-		c := startEmbedded(t, ctx, EmbeddedSession{Args: []string{"--model", "fake/m", "--no-session"}, CWD: cwd, AgentDir: agentDir, Env: embedEnv("k", who)})
+		c := startEmbeddedClient(t, ctx, EmbeddedSession{Args: []string{"--model", "fake/m", "--no-session"}, CWD: cwd, AgentDir: agentDir, Env: embedEnv("k", who)})
 		c.send(map[string]any{"id": "p", "type": "prompt", "message": "run: echo $$ > pid; sleep 300"})
 		path := filepath.Join(cwd, "pid")
 		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
@@ -307,7 +307,7 @@ func TestEndingAnEmbeddedSessionKillsOnlyItsShells(t *testing.T) {
 
 func TestEmbeddedSessionContainsAFactoryPanic(t *testing.T) {
 	model := newEmbedModel(t)
-	c := startEmbedded(t, t.Context(), EmbeddedSession{
+	c := startEmbeddedClient(t, t.Context(), EmbeddedSession{
 		Args: []string{"--model", "fake/m", "--no-session"}, CWD: t.TempDir(), AgentDir: embedAgentDir(t, model.URL), Env: embedEnv("k", "w"),
 		Extensions: []extension.InlineExtension{extension.NamedInlineExtension{Name: "bad", Factory: func(extension.API) error { panic("boom") }}},
 	})

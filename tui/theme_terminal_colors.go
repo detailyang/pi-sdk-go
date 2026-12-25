@@ -3,7 +3,6 @@ package tui
 // Ports the terminal-color state and light/dark detection of packages/coding-agent/src/modes/interactive/theme/theme.ts
 
 import (
-	"os"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -77,7 +76,7 @@ func DetectColorFgBgTheme(env map[string]string) TerminalTheme {
 // lookupColorFgBg reads COLORFGBG from env, or from the process environment when env is nil.
 func lookupColorFgBg(env map[string]string) string {
 	if env == nil {
-		return os.Getenv("COLORFGBG")
+		return Getenv("COLORFGBG")
 	}
 	return env["COLORFGBG"]
 }

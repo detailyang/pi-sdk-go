@@ -18,7 +18,7 @@ var (
 // (PIG_RENDER_DEBUG set). Read once; near-zero cost on the render path.
 func renderCaptureOn() bool {
 	renderCaptureOnce.Do(func() {
-		renderCaptureEnabled = os.Getenv("PIG_RENDER_DEBUG") != ""
+		renderCaptureEnabled = Getenv("PIG_RENDER_DEBUG") != ""
 	})
 	return renderCaptureEnabled
 }

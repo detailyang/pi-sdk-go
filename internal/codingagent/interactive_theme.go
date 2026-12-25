@@ -54,6 +54,9 @@ func (m *InteractiveMode) themeOutput() io.Writer {
 	if m.rendererOut != nil {
 		return m.rendererOut
 	}
+	if e := m.opts.Embedding; e != nil {
+		return terminalOutput{e.terminal}
+	}
 	return os.Stdout
 }
 

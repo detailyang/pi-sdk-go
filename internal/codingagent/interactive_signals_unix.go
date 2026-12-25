@@ -30,13 +30,21 @@ func (m *InteractiveMode) installResizeHandler(ctx context.Context) func() {
 		}
 	}
 	winchCh := make(chan os.Signal, 1)
-	signal.Notify(winchCh, syscall.SIGWINCH)
+	var resized <-chan struct{}
+	if e := m.opts.Embedding; e != nil {
+		resized = e.Resized
+	} else {
+		signal.Notify(winchCh, syscall.SIGWINCH)
+	}
 	go func() {
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-winchCh:
+				invalidateSize()
+				m.onTerminalResize()
+			case <-resized:
 				invalidateSize()
 				m.onTerminalResize()
 			}
@@ -120,6 +128,11 @@ var suspendKill = func(pid int) error { return syscall.Kill(pid, syscall.SIGTSTP
 
 // handleSuspend stops the terminal and returns after signal delivery. SIGCONT restores the terminal on the owner loop without cancelling Session work.
 func (m *InteractiveMode) handleSuspend() error {
+	if m.opts.Embedding != nil {
+		// There is no shell to return to, and a stop would stop every session of the program.
+		m.showStatus("Suspend is not available in this terminal")
+		return nil
+	}
 	ctx := m.runCtx
 	if ctx == nil {
 		ctx = context.Background()

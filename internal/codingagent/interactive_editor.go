@@ -25,7 +25,7 @@ func (m *InteractiveMode) openExternalEditorBuffer(ctx context.Context, command,
 		ownerCtx = ctx
 	}
 	m.backgroundTasks.Go(func() {
-		result, runErr := OpenExternalEditor(ctx, initial, command)
+		result, runErr := openExternalEditorOn(ctx, m.editorTerminal(), initial, command)
 		m.runOnMain(ownerCtx, func() {
 			m.externalEditorActive = false
 			if ownerCtx.Err() != nil {

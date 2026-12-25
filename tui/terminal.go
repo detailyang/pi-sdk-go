@@ -145,6 +145,8 @@ type ProcessTerminal struct {
 	sizeCache terminalSizeCache
 	// continues marks the process terminal owned while raw mode is armed, from before MakeRaw until after RestoreCooked (continue_signal.go).
 	continues continueOwnership
+	// embedded is set on a terminal of an embedding program (NewEmbeddedTerminal), which shares no state with the process terminal.
+	embedded *embeddedTerminalState
 }
 
 const (
@@ -182,7 +184,7 @@ func newProcessTerminal(stdin, stdout *os.File, out io.Writer) *ProcessTerminal 
 		writeLog:          newTerminalWriteLog(),
 		progressKeepalive: terminalProgressKeepalive,
 	}
-	t.screen.Store(newTerminalScreenWriter(t, os.Getenv))
+	t.screen.Store(newTerminalScreenWriter(t, Getenv))
 	return t
 }
 
@@ -217,7 +219,7 @@ func SetKittyProtocolActive(active bool) {
 // IsKittyProtocolActive reports whether a Kitty protocol response was seen
 // during the current raw-mode session.
 func IsKittyProtocolActive() bool {
-	return kittyProtocolActive.Load()
+	return kittyProtocolActive.Load() || embeddedKittyTerminals.Load() > 0
 }
 
 // kittyKeyboardProtocolPush pushes Pi's desired Kitty flags (disambiguation,
@@ -237,10 +239,10 @@ const deviceAttributesQuery = "\x1b[c"
 const extendedKeyInit = "\x1b[?2004h" + kittyKeyboardProtocolQuery + deviceAttributesQuery
 
 func (t *ProcessTerminal) queryAndEnableKittyProtocol() {
-	SetKittyProtocolActive(false)
-	modifyOtherKeysActive.Store(false)
+	t.setKittyActive(false)
+	t.modifyOtherKeys().Store(false)
 	t.protocolQueried = true
-	keyboardProtocolPushed.Store(true)
+	t.keyboardPushed().Store(true)
 	t.pendingKeyboardProtocolDeviceAttributes.Add(1)
 	// The OSC 7501 support query shares the DA sentinel: a terminal that supports it replies before DA.
 	t.programStatusMu.Lock()
@@ -253,7 +255,7 @@ func (t *ProcessTerminal) queryAndEnableKittyProtocol() {
 // startProgramStatusLocked starts OSC 7501 support detection and returns the support query to send, if any.
 // PI_PROGRAM_STATUS=1 or 0 skips the query.
 func (t *ProcessTerminal) startProgramStatusLocked() string {
-	override := os.Getenv("PI_PROGRAM_STATUS")
+	override := Getenv("PI_PROGRAM_STATUS")
 	if t.programStatusElsewhere {
 		override = "0"
 	}
@@ -364,11 +366,16 @@ func EnterRawMode() (restore func(), err error) {
 
 // EnterRawModeWithDrain separates process-shutdown input draining from cooked-mode restoration. A renderer drains first, stops while output is still raw, then restores cooked mode. Temporary terminal handoffs call only restore. drain returns DrainInput's error, so a caller can treat a terminal that went away as Pi's stdin error handler does.
 func EnterRawModeWithDrain() (restore func(), drain func() error, err error) {
-	restore, err = EnterRawModeForHandoff()
+	return processTerminal.EnterRawModeWithDrain()
+}
+
+// EnterRawModeWithDrain is [EnterRawModeWithDrain] for this terminal.
+func (t *ProcessTerminal) EnterRawModeWithDrain() (restore func(), drain func() error, err error) {
+	restore, err = t.enterRawMode(false)
 	if err != nil {
 		return nil, nil, err
 	}
-	return restore, func() error { return processTerminal.DrainInput(time.Second, 50*time.Millisecond) }, nil
+	return restore, func() error { return t.DrainInput(time.Second, 50*time.Millisecond) }, nil
 }
 
 // StdinInForeground reports whether this process's group is the foreground process group of the terminal on stdin (tcgetpgrp). A terminal that
@@ -454,7 +461,9 @@ func (t *ProcessTerminal) enterRawMode(drainOnRestore bool) (restore func(), err
 		t.continues.end()
 		return nil, err
 	}
-	rememberSignalRestore(fd, state)
+	if t.embedded == nil {
+		rememberSignalRestore(fd, state)
+	}
 	t.exitRestored.Store(false)
 	t.stopModesWritten.Store(false)
 	t.openForeignWrites()
@@ -465,10 +474,12 @@ func (t *ProcessTerminal) enterRawMode(drainOnRestore bool) (restore func(), err
 	t.queryAndEnableKittyProtocol()
 	// The process-exit restore (RestoreTerminalOnExit) owns the terminal from here until restore runs, as Pi's exit handler
 	// owns it from start() to stop(). It also hands the terminal back in cooked mode, which libuv does when Node exits.
-	registerExitRestoreTerminal(t, func() {
-		_ = RestoreCooked(fd, state)
-		vtRestore()
-	})
+	if t.embedded == nil {
+		registerExitRestoreTerminal(t, func() {
+			_ = RestoreCooked(fd, state)
+			vtRestore()
+		})
+	}
 	return func() {
 		defer t.continues.end()
 		unregisterExitRestoreTerminal(t)
@@ -524,7 +535,7 @@ func (t *ProcessTerminal) handleKeyboardProtocolNegotiationSequence(sequence str
 			return true
 		}
 		t.disableModifyOtherKeys()
-		SetKittyProtocolActive(true)
+		t.setKittyActive(true)
 		return true
 	}
 	if deviceAttributesResponse.MatchString(sequence) && deviceAttributesResponse.FindString(sequence) == sequence {
@@ -544,21 +555,21 @@ func (t *ProcessTerminal) consumeOwedDeviceAttributesReply() bool {
 		t.programStatusQueryPending = false
 		t.programStatusMu.Unlock()
 	}
-	if !IsKittyProtocolActive() {
+	if !t.KittyProtocolActive() {
 		t.enableModifyOtherKeys()
 	}
 	return true
 }
 
 func (t *ProcessTerminal) enableModifyOtherKeys() {
-	if IsKittyProtocolActive() || modifyOtherKeysActive.Swap(true) {
+	if t.KittyProtocolActive() || t.modifyOtherKeys().Swap(true) {
 		return
 	}
 	t.writeUnlogged(modifyOtherKeysEnable)
 }
 
 func (t *ProcessTerminal) disableModifyOtherKeys() {
-	if !t.ModifyOtherKeysActive() || !modifyOtherKeysActive.Swap(false) {
+	if !t.ModifyOtherKeysActive() || !t.modifyOtherKeys().Swap(false) {
 		return
 	}
 	t.writeUnlogged(modifyOtherKeysDisable)
@@ -585,12 +596,12 @@ func (t *ProcessTerminal) disableKeyboardProtocol() {
 // disableKeyboardProtocolLocked is disableKeyboardProtocol. With wait false it writes without the output lock when another goroutine holds it, as
 // RestoreOnExit does: the goroutine that holds it may be the one calling this, from a write-error handler that runs inside its own failed write.
 func (t *ProcessTerminal) disableKeyboardProtocolLocked(wait bool) {
-	popKitty := keyboardProtocolPushed.Swap(false)
-	disableModify := modifyOtherKeysActive.Swap(false)
+	popKitty := t.keyboardPushed().Swap(false)
+	disableModify := t.modifyOtherKeys().Swap(false)
 	if !popKitty && !disableModify {
 		return
 	}
-	kittyProtocolActive.Store(false)
+	t.setKittyActive(false)
 	if wait {
 		t.outMu.Lock()
 		defer t.outMu.Unlock()
@@ -935,7 +946,7 @@ func (t *ProcessTerminal) Columns() int {
 // envTerminalSize is `Number(process.env[name]) || fallback`: JS number syntax (surrounding JS whitespace, 0x/0o/0b, exponents), and 0 or NaN give the fallback.
 // A fraction is truncated; a negative, infinite or beyond-int value gives the fallback where Pi would return it (handoffs/owner-signoff.md, "COLUMNS and LINES that are not positive integers").
 func envTerminalSize(name string, fallback int) int {
-	value := jsnumber.Parse(os.Getenv(name))
+	value := jsnumber.Parse(Getenv(name))
 	if value >= 1 && value <= math.MaxInt32 {
 		//portlint:allow numbers the guard admits only finite values in [1, 2^31-1]; Number(process.env.COLUMNS) (terminal.ts:533-537) outside it is the documented fallback
 		return int(value)
@@ -992,10 +1003,15 @@ func (t *ProcessTerminal) size() (width, height int, err error) {
 
 // KittyProtocolActive reports whether this raw-mode session received non-zero
 // Kitty keyboard protocol flags.
-func (*ProcessTerminal) KittyProtocolActive() bool { return IsKittyProtocolActive() }
+func (t *ProcessTerminal) KittyProtocolActive() bool {
+	if t.embedded != nil {
+		return t.embedded.kitty.Load()
+	}
+	return IsKittyProtocolActive()
+}
 
 // ModifyOtherKeysActive reports whether modifyOtherKeys is enabled for this raw-mode session (terminal.ts: modifyOtherKeysActive getter).
-func (*ProcessTerminal) ModifyOtherKeysActive() bool { return modifyOtherKeysActive.Load() }
+func (t *ProcessTerminal) ModifyOtherKeysActive() bool { return t.modifyOtherKeys().Load() }
 
 // MoveBy moves the cursor relative to its current row.
 func (t *ProcessTerminal) MoveBy(lines int) {

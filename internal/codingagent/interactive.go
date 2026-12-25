@@ -624,6 +624,8 @@ type InteractiveMode struct {
 	quitDisposing atomic.Bool
 	// quitByKeys is set by finishInteractiveShutdown for a quit by keys, before it stops the TUI. stopInteractiveTui reads it, on the same goroutine, to mark the quit disposing as the terminal is handed back.
 	quitByKeys bool
+	// crashOnce guards the report of an embedded session's crash (pig additive (D671)).
+	crashOnce sync.Once
 	// signalShutdownWait is how long shutdownExtensionsBriefly waits for the handlers; zero is the second it has always waited. A test that must tell the wait for the lock of a pending quit from the lack of that wait sets it beyond its own budget, so that the wait can end only by the lock.
 	signalShutdownWait time.Duration
 	// extensionKeybindings is the keybinding table extension state
@@ -1239,6 +1241,8 @@ type InteractiveModeOptions struct {
 	// (kernelFrameTimer; Linux). The pig command sets it. Left unset, the runtime's timer keeps the deadline, whose time a testing/synctest bubble
 	// controls; a kernel timer's is the machine's.
 	KernelFrameDeadline bool
+	// Embedding, when non-nil, runs the mode inside a program that owns the process (pig additive (D671)).
+	Embedding *InteractiveEmbedding
 	// SettingsManager provides read/write access to global settings.
 	// Wired by main.go via coding.AgentSessionServices.
 	SettingsManager *SettingsManager
@@ -1664,6 +1668,10 @@ func NewInteractiveMode(runtimeHost InteractiveRuntime, options InteractiveModeO
 		outputPad:            int(opts.Settings.GetOutputPad()),
 		installChanges:       installchange.Default(),
 	}
+	m.embed()
+	if opts.Embedding != nil {
+		m.backgroundTasks.recoverUncaught = m.recoverUncaught
+	}
 	if opts.InitialThemeSetting != nil {
 		setting := *opts.InitialThemeSetting
 		m.themeState.currentThemeSetting.Store(&setting)
@@ -1829,7 +1837,7 @@ func (m *InteractiveMode) printResumeHint() {
 	if chalkModifiersEnabled() {
 		label = ChalkApply("\x1b[2m", "\x1b[22m", label)
 	}
-	_, _ = fmt.Printf("%s\n%s\n", label, cmd)
+	m.printStdout("%s\n%s\n", label, cmd)
 }
 
 // Run renders the initial editor and footer even with quiet startup, then blocks in the interactive loop until the user exits.
@@ -1839,7 +1847,7 @@ func (m *InteractiveMode) Run(ctx context.Context) (err error) {
 	// pig additive (D102): Pi leaves no trace when input ends or fails. Registered before the crash handler below so it
 	// sees the error that handler returns; a crash has its own record.
 	defer func() {
-		if err != nil && !errors.Is(err, ErrInteractiveCrashed) {
+		if err != nil && !errors.Is(err, ErrInteractiveCrashed) && m.opts.Embedding == nil {
 			RecordEnding(m.opts.AgentDir, interactiveExitReason(err))
 		}
 	}()
@@ -1847,11 +1855,13 @@ func (m *InteractiveMode) Run(ctx context.Context) (err error) {
 	// upstream's uncaughtException handler.
 	defer func() {
 		if value := recover(); value != nil {
-			m.uncaughtCrash(value, debug.Stack(), os.Stderr)
+			m.uncaughtCrash(value, debug.Stack(), m.stderr())
 			err = ErrInteractiveCrashed
 		}
 	}()
-	defer SetUncaughtGoroutineHandler(m.uncaughtOffLoop)()
+	if m.opts.Embedding == nil {
+		defer SetUncaughtGoroutineHandler(m.uncaughtOffLoop)()
+	}
 	// Runs first on return, before the handlers above: Stop is upstream's stop(), which run() reaches through shutdown() or handleFatalRuntimeError.
 	defer func() { err = errors.Join(err, m.stopRun()) }()
 	defer m.closeViewEndpoint()
@@ -1899,8 +1909,10 @@ func (m *InteractiveMode) Init(ctx context.Context) (err error) {
 	// shell. Ctrl+C itself never arrives here, because pig holds the terminal
 	// in raw mode and the keymap consumes \x03.
 	intCh := make(chan os.Signal, 1)
-	signal.Notify(intCh, syscall.SIGINT)
-	m.onStop(func() error { signal.Stop(intCh); return nil })
+	if m.opts.Embedding == nil {
+		signal.Notify(intCh, syscall.SIGINT)
+		m.onStop(func() error { signal.Stop(intCh); return nil })
+	}
 	go func() {
 		for {
 			select {
@@ -1912,10 +1924,12 @@ func (m *InteractiveMode) Init(ctx context.Context) (err error) {
 		}
 	}()
 
-	removeWriteErrorHandler := m.exitOnDeadTerminalWrite()
-	m.onStop(func() error { removeWriteErrorHandler(); return nil })
-	removeClipboardOrder := m.orderClipboardWrites()
-	m.onStop(func() error { removeClipboardOrder(); return nil })
+	if m.opts.Embedding == nil {
+		removeWriteErrorHandler := m.exitOnDeadTerminalWrite()
+		m.onStop(func() error { removeWriteErrorHandler(); return nil })
+		removeClipboardOrder := m.orderClipboardWrites()
+		m.onStop(func() error { removeClipboardOrder(); return nil })
+	}
 	m.backgroundCtx, m.backgroundCancel = context.WithCancel(ctx)
 	m.onStop(func() error {
 		m.backgroundCancel()
@@ -1937,7 +1951,7 @@ func (m *InteractiveMode) Init(ctx context.Context) (err error) {
 	// Fullscreen renders on the alternate screen, so stdout text would stay in the shell after exit; its header shows the notice.
 	if m.opts.TuiMode != "fullscreen" {
 		if notice := m.getModelScopeNotice(); notice != "" {
-			tui.WriteToTerminal(os.Stdout, notice+"\n")
+			m.writeStdout(notice + "\n")
 		}
 	}
 
@@ -1960,8 +1974,10 @@ func (m *InteractiveMode) Init(ctx context.Context) (err error) {
 	// Install the SIGCONT handler before the renderer takes the terminal, as Pi's
 	// setSuspendSignalHandler runs immediately before ui.start() (interactive-mode.ts:1041-1043).
 	// tui activates the OS listener only once the renderer starts (ownsTerminal) and clears it at stop.
-	stopContinue := m.installContinueHandler(m.backgroundCtx)
-	m.onStop(func() error { stopContinue(); return nil })
+	if m.opts.Embedding == nil {
+		stopContinue := m.installContinueHandler(m.backgroundCtx)
+		m.onStop(func() error { stopContinue(); return nil })
+	}
 	mark("pre-raw-mode")
 	m.holdProgramStatusForFrontend()
 	// A frontend may draw instead of the fullscreen renderer, on its own terminal: the alternate screen is entered once it declined (below).
@@ -2029,7 +2045,7 @@ func (m *InteractiveMode) Init(ctx context.Context) (err error) {
 	m.editorContainer.Add(m.editor)
 	m.tuiInst.SetFocus(m.editor)
 	m.inputHold = make(chan struct{})
-	m.startTerminalInput(ctx, os.Stdin)
+	m.startTerminalInput(ctx, m.stdin())
 	m.programStatusReporter().Report()
 	m.onStop(m.stopTerminalInput)
 	m.beginStartupSubmitWindow()
@@ -2276,7 +2292,7 @@ func (m *InteractiveMode) startInitialMessages(ctx context.Context) {
 func (m *InteractiveMode) run(ctx context.Context) error {
 	// A quit the startup keys requested ended Init before the session was bound. None of the startup work below may run on it, and the input loop takes the exit.
 	if m.requestExit.Load() {
-		return m.inputLoop(ctx, os.Stdin)
+		return m.inputLoop(ctx, m.stdin())
 	}
 	mark := m.startupMark()
 	// Check tmux keyboard setup asynchronously (mirrors upstream
@@ -2337,5 +2353,5 @@ func (m *InteractiveMode) run(ctx context.Context) error {
 	mark("interactive-ready")
 	m.frontendInputReady()
 	m.maybePlayStartupSplash()
-	return m.inputLoop(ctx, os.Stdin)
+	return m.inputLoop(ctx, m.stdin())
 }

@@ -77,7 +77,19 @@ func externalEditorFailure(command, name string, err error) *ExternalEditorFailu
 //
 // Reference: upstream openExternalEditor() in modes/interactive/interactive-mode.ts.
 func OpenExternalEditor(ctx context.Context, initial string, configuredEditor string) (string, error) {
-	editorCmd := resolveExternalEditorCommand(configuredEditor, os.Getenv("VISUAL"), os.Getenv("EDITOR"), runtime.GOOS)
+	return openExternalEditorOn(ctx, editorTerminal{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv}, initial, configuredEditor)
+}
+
+// editorTerminal is the terminal the editor inherits. dir and env are empty for the process's own.
+type editorTerminal struct {
+	stdin, stdout, stderr *os.File
+	getenv                func(string) string
+	dir                   string
+	env                   []string
+}
+
+func openExternalEditorOn(ctx context.Context, terminal editorTerminal, initial string, configuredEditor string) (string, error) {
+	editorCmd := resolveExternalEditorCommand(configuredEditor, terminal.getenv("VISUAL"), terminal.getenv("EDITOR"), runtime.GOOS)
 
 	// upstream: packages/coding-agent/src/modes/interactive/external-editor.ts:editInExternalEditor creates the private directory
 	// (mode 0700) and writes prompt.md in it; cleanup is best effort.
@@ -103,7 +115,7 @@ func OpenExternalEditor(ctx context.Context, initial string, configuredEditor st
 	args := append([]string{}, parts[1:]...)
 	args = append(args, tmpPath)
 
-	tui.WriteToTerminal(os.Stdout, fmt.Sprintf("Launching external editor: %s\nPi will resume when the editor exits.\n", editorCmd))
+	tui.WriteToTerminal(terminal.stdout, fmt.Sprintf("Launching external editor: %s\nPi will resume when the editor exits.\n", editorCmd))
 
 	// spawn(editor, args) throws before it starts anything when the editor is empty (a command with a leading space splits to an empty
 	// first element) or an argument has a NUL, with or without shell: true; cmd.exe would otherwise run a line whose first word it trims.
@@ -112,9 +124,8 @@ func OpenExternalEditor(ctx context.Context, initial string, configuredEditor st
 	}
 
 	cmd := editorCommand(ctx, parts[0], args)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = terminal.stdin, terminal.stdout, terminal.stderr
+	cmd.Dir, cmd.Env = terminal.dir, terminal.env
 
 	// The editor keeps pi's cwd on purpose, so project-relative paths and integrated terminals keep working (external-editor.ts). A Windows editor can still fail from a deep WSL directory; the failure is reported instead.
 	if err := cmd.Run(); err != nil {

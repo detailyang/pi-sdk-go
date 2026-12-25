@@ -11,6 +11,9 @@ func (rt *Runtime) EmitQuitShutdownAfterInputEnd(drained func()) {
 	}
 }
 
+// EmitQuitShutdownEmbedded is EmitQuitShutdownAfterInputEnd for a session whose program goes on: drained ends the session's extension processes, which completes the pending dispose, and the call returns (pig additive (D671)).
+func (rt *Runtime) EmitQuitShutdownEmbedded(drained func()) { rt.emitQuitShutdownAfterInputEnd(drained) }
+
 // emitQuitShutdownAfterInputEnd is EmitQuitShutdownAfterInputEnd; it reports whether the exit started, in which case the caller must not go on.
 func (rt *Runtime) emitQuitShutdownAfterInputEnd(drained func()) bool {
 	session := rt.Session()

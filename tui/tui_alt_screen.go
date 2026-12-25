@@ -2,7 +2,6 @@ package tui
 
 import (
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -294,7 +293,7 @@ func NewTuiAltScreen(terminal Terminal, showHardwareCursor *bool, logDirectory s
 
 // NewTuiAltScreenWithOutput creates a fixed-size alt-screen renderer for tests.
 func NewTuiAltScreenWithOutput(out io.Writer, cols, rows int, options TuiAltScreenOptions) *TuiAltScreen {
-	t := newTuiAltScreen(out, os.Getenv("PI_HARDWARE_CURSOR") == "1", options)
+	t := newTuiAltScreen(out, Getenv("PI_HARDWARE_CURSOR") == "1", options)
 	t.fixedSize = true
 	t.setSize(cols, rows)
 	return t

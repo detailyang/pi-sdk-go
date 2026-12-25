@@ -101,15 +101,21 @@ var (
 	capabilityMu         sync.Mutex
 	cachedCapabilities   atomic.Pointer[TerminalCapabilities]
 	capabilityOverrides  CapabilityOverrides
-	cellDimensions       = CellDimensions{WidthPx: 9, HeightPx: 18}
+	cellDimensions       atomic.Pointer[CellDimensions] // nil until a terminal reported them
 	tmuxHyperlinkProbe   = probeTmuxHyperlinks
 	tmuxProbeTimeout     = 250 * time.Millisecond // upstream: terminal-image.ts:probeTmuxHyperlinks
 	capabilityDetectGOOS = runtime.GOOS
 )
 
-func GetCellDimensions() CellDimensions { return cellDimensions }
+func GetCellDimensions() CellDimensions {
+	if dims := cellDimensions.Load(); dims != nil {
+		return *dims
+	}
+	return CellDimensions{WidthPx: 9, HeightPx: 18}
+}
+
 func SetCellDimensions(dims CellDimensions) {
-	cellDimensions = dims
+	cellDimensions.Store(&dims)
 }
 
 // probeTmuxHyperlinks mirrors upstream probeTmuxHyperlinks: tmux re-emits OSC 8
@@ -138,16 +144,16 @@ func tmuxTermfeaturesIncludeHyperlinks(termfeatures string) bool {
 // detectCapabilitiesFromEnvironment mirrors upstream
 // detectCapabilitiesFromEnvironment. goos stands in for process.platform.
 func detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink func() bool, goos string) TerminalCapabilities {
-	termProgram := jsstring.ToLower(os.Getenv("TERM_PROGRAM"))
-	terminalEmulator := jsstring.ToLower(os.Getenv("TERMINAL_EMULATOR"))
-	term := jsstring.ToLower(os.Getenv("TERM"))
-	colorTerm := jsstring.ToLower(os.Getenv("COLORTERM"))
+	termProgram := jsstring.ToLower(Getenv("TERM_PROGRAM"))
+	terminalEmulator := jsstring.ToLower(Getenv("TERMINAL_EMULATOR"))
+	term := jsstring.ToLower(Getenv("TERM"))
+	colorTerm := jsstring.ToLower(Getenv("COLORTERM"))
 	hasTrueColorHint := colorTerm == "truecolor" || colorTerm == "24bit" || strings.HasSuffix(term, "-direct")
 	isWindowsConsole := goos == "windows"
 
 	// Emit OSC 8 hyperlinks only when tmux confirms it forwards. Image
 	// protocols are unreliable under tmux, so leave images off.
-	if os.Getenv("TMUX") != "" || strings.HasPrefix(term, "tmux") {
+	if Getenv("TMUX") != "" || strings.HasPrefix(term, "tmux") {
 		return TerminalCapabilities{Images: "", TrueColor: hasTrueColorHint, Hyperlinks: tmuxForwardsHyperlink()}
 	}
 	// screen does not forward OSC 8 hyperlinks, so keep them off there. It also drops 24-bit color
@@ -157,7 +163,7 @@ func detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink func() bool, goos s
 		return TerminalCapabilities{Images: "", TrueColor: strings.HasSuffix(term, "-direct"), Hyperlinks: false}
 	}
 	// pig divergence (D44): require Herdr's explicit image-forwarding signal at the immediate terminal boundary.
-	if os.Getenv("HERDR_ENV") == "1" && os.Getenv("HERDR_KITTY_GRAPHICS") == "1" {
+	if Getenv("HERDR_ENV") == "1" && Getenv("HERDR_KITTY_GRAPHICS") == "1" {
 		return TerminalCapabilities{Images: ImageProtocolKitty, TrueColor: true, Hyperlinks: true}
 	}
 	// Herdr forwards OSC 8 hyperlinks and supports the Kitty graphics protocol. Check it before
@@ -172,36 +178,36 @@ func detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink func() bool, goos s
 		return TerminalCapabilities{Images: ImageProtocolKitty, TrueColor: true, Hyperlinks: true}
 	}
 	// pig divergence (D44): without Herdr's positive graphics signal, ignore inherited outer-terminal image hints.
-	if os.Getenv("HERDR_ENV") == "1" {
+	if Getenv("HERDR_ENV") == "1" {
 		return TerminalCapabilities{Images: "", TrueColor: hasTrueColorHint, Hyperlinks: false}
 	}
 	// Orca supports Kitty graphics but only advertises it through ORCA_IMAGE_PROTOCOL. Require both signals so Orca releases
 	// predating that advertisement keep the text fallback instead of reserving image rows that nothing renders.
-	if termProgram == "orca" && os.Getenv("ORCA_IMAGE_PROTOCOL") == "kitty" {
+	if termProgram == "orca" && Getenv("ORCA_IMAGE_PROTOCOL") == "kitty" {
 		return TerminalCapabilities{Images: ImageProtocolKitty, TrueColor: true, Hyperlinks: true}
 	}
-	if os.Getenv("KITTY_WINDOW_ID") != "" || termProgram == "kitty" {
+	if Getenv("KITTY_WINDOW_ID") != "" || termProgram == "kitty" {
 		return TerminalCapabilities{Images: ImageProtocolKitty, TrueColor: true, Hyperlinks: true}
 	}
-	if termProgram == "ghostty" || strings.Contains(term, "ghostty") || os.Getenv("GHOSTTY_RESOURCES_DIR") != "" {
+	if termProgram == "ghostty" || strings.Contains(term, "ghostty") || Getenv("GHOSTTY_RESOURCES_DIR") != "" {
 		return TerminalCapabilities{Images: ImageProtocolKitty, TrueColor: true, Hyperlinks: true}
 	}
-	if os.Getenv("WEZTERM_PANE") != "" || termProgram == "wezterm" {
+	if Getenv("WEZTERM_PANE") != "" || termProgram == "wezterm" {
 		return TerminalCapabilities{Images: ImageProtocolKitty, TrueColor: true, Hyperlinks: true}
 	}
 	// Warp supports the Kitty graphics protocol and OSC 8 hyperlinks.
-	if termProgram == "warpterminal" || os.Getenv("WARP_SESSION_ID") != "" || os.Getenv("WARP_TERMINAL_SESSION_UUID") != "" {
+	if termProgram == "warpterminal" || Getenv("WARP_SESSION_ID") != "" || Getenv("WARP_TERMINAL_SESSION_UUID") != "" {
 		return TerminalCapabilities{Images: ImageProtocolKitty, TrueColor: true, Hyperlinks: true}
 	}
-	if os.Getenv("ITERM_SESSION_ID") != "" || termProgram == "iterm.app" {
+	if Getenv("ITERM_SESSION_ID") != "" || termProgram == "iterm.app" {
 		return TerminalCapabilities{Images: ImageProtocolITerm2, TrueColor: true, Hyperlinks: true}
 	}
-	if os.Getenv("WT_SESSION") != "" {
+	if Getenv("WT_SESSION") != "" {
 		return TerminalCapabilities{Images: "", TrueColor: true, Hyperlinks: true}
 	}
 	// Alacritty does not set TERM_PROGRAM. It sets TERM=alacritty when its terminfo entry is installed (otherwise
 	// xterm-256color) and ALACRITTY_WINDOW_ID on Unix and macOS (Pi main 2af8a42f5).
-	isAlacritty := termProgram == "alacritty" || strings.HasPrefix(term, "alacritty") || os.Getenv("ALACRITTY_WINDOW_ID") != ""
+	isAlacritty := termProgram == "alacritty" || strings.HasPrefix(term, "alacritty") || Getenv("ALACRITTY_WINDOW_ID") != ""
 	if isAlacritty || termProgram == "vscode" || termProgram == "zed" {
 		return TerminalCapabilities{Images: "", TrueColor: true, Hyperlinks: true}
 	}
@@ -237,19 +243,19 @@ func DetectCapabilities(tmuxForwardsHyperlink func() bool) TerminalCapabilities 
 	if tmuxForwardsHyperlink == nil {
 		tmuxForwardsHyperlink = tmuxHyperlinkProbe
 	}
-	hyperlinks := parseBooleanCapabilityOverride(os.Getenv("PI_HYPERLINKS"))
+	hyperlinks := parseBooleanCapabilityOverride(Getenv("PI_HYPERLINKS"))
 	probe := tmuxForwardsHyperlink
 	if hyperlinks != nil {
 		probe = func() bool { return *hyperlinks }
 	}
 	detected := detectCapabilitiesFromEnvironment(probe, capabilityDetectGOOS)
-	switch imageProtocol := jsstring.ToLower(os.Getenv("PI_IMAGE_PROTOCOL")); imageProtocol {
+	switch imageProtocol := jsstring.ToLower(Getenv("PI_IMAGE_PROTOCOL")); imageProtocol {
 	case "kitty", "iterm2":
 		detected.Images = ImageProtocol(imageProtocol)
 	case "none", "0":
 		detected.Images = ""
 	}
-	if trueColor := parseBooleanCapabilityOverride(os.Getenv("PI_TRUE_COLOR")); trueColor != nil {
+	if trueColor := parseBooleanCapabilityOverride(Getenv("PI_TRUE_COLOR")); trueColor != nil {
 		detected.TrueColor = *trueColor
 	}
 	if hyperlinks != nil {

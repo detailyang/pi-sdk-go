@@ -137,7 +137,7 @@ func (p KeybindingPlatform) UsesWindowsKeybindings() bool {
 
 // hostKeybindingPlatform is detected once, as upstream evaluates
 // useWindowsKeybindings() once when the keybindings module loads.
-var hostKeybindingPlatform = KeybindingPlatformFor(runtime.GOOS, os.Getenv)
+var hostKeybindingPlatform = KeybindingPlatformFor(runtime.GOOS, Getenv)
 
 // HostKeybindingPlatform returns the platform column for this process.
 func HostKeybindingPlatform() KeybindingPlatform {

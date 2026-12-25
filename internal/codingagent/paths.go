@@ -37,6 +37,12 @@ func UsePiDirs() bool {
 // embedderUsesPiDirs is the choice of an embedding program.
 var embedderUsesPiDirs atomic.Bool
 
+// embedderAgentDir is the agent directory an embedding program chose, nil when none did (pig additive (D671)).
+var embedderAgentDir atomic.Pointer[string]
+
+// SelectAgentDir makes dir the agent directory of the process without its environment variable. An embedding program calls it before the first session.
+func SelectAgentDir(dir string) { embedderAgentDir.Store(&dir) }
+
 // SelectPiDirs makes the process use Pi's configuration directories, as PIG_USE_PI_DIRS=1 does, without changing the environment its children inherit.
 // pig additive (D671).
 func SelectPiDirs() { embedderUsesPiDirs.Store(true) }

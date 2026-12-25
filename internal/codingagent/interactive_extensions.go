@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"slices"
 	"strings"
 
@@ -335,7 +334,7 @@ func (m *InteractiveMode) selectActiveToolsByName(names []string) {
 	}
 	tools, errs := m.buildAgentTools()
 	for _, err := range errs {
-		fmt.Fprintf(os.Stderr, "tool refresh: %v\n", err)
+		fmt.Fprintf(m.stderr(), "tool refresh: %v\n", err)
 	}
 	if m.agent == nil {
 		return

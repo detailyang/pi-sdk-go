@@ -1627,7 +1627,7 @@ func NewWithOutput(out io.Writer, cols, rows int) *TuiMainScreen {
 		out:                stdoutWriter(out),
 		terminalBackground: &terminalBackgroundQueries{},
 		fixedSize:          true,
-		showHardwareCursor: os.Getenv("PI_HARDWARE_CURSOR") == "1",
+		showHardwareCursor: Getenv("PI_HARDWARE_CURSOR") == "1",
 		now:                time.Now,
 		afterFunc: func(d time.Duration, fn func()) stoppableTimer {
 			return time.AfterFunc(d, fn)
@@ -3029,7 +3029,7 @@ func computeLineDiff(targetRow, hardwareCursorRow, viewportTop, prevViewportTop 
 }
 
 func isTermuxSession() bool {
-	return os.Getenv("TERMUX_VERSION") != ""
+	return Getenv("TERMUX_VERSION") != ""
 }
 
 // positionHardwareCursor moves the real terminal cursor to `cursorPos` if
@@ -3493,7 +3493,7 @@ func stripANSI(s string) string {
 
 // detectKitty checks if the terminal supports the Kitty graphics protocol.
 func detectKitty() bool {
-	term := os.Getenv("TERM")
-	termProg := os.Getenv("TERM_PROGRAM")
+	term := Getenv("TERM")
+	termProg := Getenv("TERM_PROGRAM")
 	return term == "xterm-kitty" || termProg == "ghostty" || termProg == "kitty"
 }

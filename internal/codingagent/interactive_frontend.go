@@ -43,7 +43,7 @@ func (m *InteractiveMode) openFrontend() {
 	if m.opts.Frontend == nil {
 		return
 	}
-	var out io.Writer = os.Stdout
+	var out io.Writer = m.stdout()
 	if m.rendererOut != nil {
 		out = m.rendererOut
 	}

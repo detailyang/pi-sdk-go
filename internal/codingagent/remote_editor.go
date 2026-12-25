@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -458,7 +457,7 @@ func (m *InteractiveMode) writeTerminal(data string) {
 // writeDirectOutsideStop writes data straight to the process's terminal, where no renderer takes part: after the TUI stopped, or for a renderer that cannot write raw
 // output. The goroutine that calls it may be one that the exit's stop does not wait for, so the terminal's stop transaction orders the write (writeOutsideStop).
 func (m *InteractiveMode) writeDirectOutsideStop(data string) {
-	m.writeOutsideStop(func() { tui.WriteToTerminal(os.Stdout, data) })
+	m.writeOutsideStop(func() { m.writeStdout(data) })
 }
 
 // runOnMainOK runs fn on the owner loop and reports whether the loop took it.

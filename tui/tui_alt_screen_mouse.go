@@ -4,7 +4,6 @@ package tui
 
 import (
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,10 +168,10 @@ func atoiDigits(s string) int {
 // multiplexers, which lag when every pointer movement is forwarded, and
 // all-motion tracking elsewhere. Mirrors upstream beforeTerminalStart.
 func altMouseEnableSequence() string {
-	term := strings.ToLower(os.Getenv("TERM"))
-	_, tmux := os.LookupEnv("TMUX")
-	_, zellij := os.LookupEnv("ZELLIJ")
-	_, screen := os.LookupEnv("STY")
+	term := strings.ToLower(Getenv("TERM"))
+	_, tmux := lookupEnv("TMUX")
+	_, zellij := lookupEnv("ZELLIJ")
+	_, screen := lookupEnv("STY")
 	if tmux || zellij || screen || strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen") {
 		return altEnableButtonMotionMouse
 	}
@@ -448,7 +447,7 @@ func (t *TuiAltScreen) handleSelectionPointer(raw sgrMouseEvent) {
 // terminalPastesOnRightClick reports terminals that forward the right-click to
 // mouse-tracking apps and also paste the clipboard themselves.
 func terminalPastesOnRightClick() bool {
-	switch strings.ToLower(os.Getenv("TERM_PROGRAM")) {
+	switch strings.ToLower(Getenv("TERM_PROGRAM")) {
 	case "vscode", "tabby":
 		return true
 	default:

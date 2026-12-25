@@ -136,11 +136,12 @@ func (t *ProcessTerminal) RestoreOnExit(before, after string) {
 		sequence += terminalProgressClearSeq
 	}
 	sequence += "\x1b[?2004l"
-	pushed := keyboardProtocolPushed.Swap(false)
-	if pushed || kittyProtocolActive.Swap(false) {
+	pushed, kitty := t.keyboardPushed().Swap(false), t.KittyProtocolActive()
+	t.setKittyActive(false)
+	if pushed || kitty {
 		sequence += keyboardProtocolPop
 	}
-	if modifyOtherKeysActive.Swap(false) {
+	if t.modifyOtherKeys().Swap(false) {
 		sequence += modifyOtherKeysDisable
 	}
 	sequence += after

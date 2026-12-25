@@ -33,24 +33,34 @@ func SetUncaughtGoroutineHandler(handler func(value any, stack []byte)) (restore
 // RecoverUncaught is deferred first in a goroutine that nothing awaits. Without a handler it panics again, so the Go
 // runtime reports the original panic as it does for an unguarded goroutine.
 func RecoverUncaught() {
-	value := recover()
-	if value == nil {
-		return
+	if value := recover(); value != nil {
+		reportUncaught(value, debug.Stack())
 	}
+}
+
+func reportUncaught(value any, stack []byte) {
 	handler := uncaughtGoroutineHandler.Load()
 	if handler == nil {
 		panic(value)
 	}
-	(*handler)(value, debug.Stack())
+	(*handler)(value, stack)
 }
 
 // backgroundGroup joins goroutines the interactive session starts. A panic in one reaches the uncaught handler.
-type backgroundGroup struct{ sync.WaitGroup }
+type backgroundGroup struct {
+	sync.WaitGroup
+	// recoverUncaught, when set, takes a panic in place of RecoverUncaught (pig additive (D671)).
+	recoverUncaught func()
+}
 
 // Go runs task in a new goroutine that the group's Wait joins.
 func (g *backgroundGroup) Go(task func()) {
 	g.WaitGroup.Go(func() {
-		defer RecoverUncaught()
+		if g.recoverUncaught != nil {
+			defer g.recoverUncaught()
+		} else {
+			defer RecoverUncaught()
+		}
 		task()
 	})
 }

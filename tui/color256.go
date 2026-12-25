@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"image/color"
-	"os"
 	"strings"
 )
 
@@ -14,11 +13,11 @@ import (
 // of emitting 24-bit SGR the terminal ignores, which would otherwise render the
 // half-block art as a single default color.
 func SupportsTrueColor() bool {
-	switch strings.ToLower(os.Getenv("COLORTERM")) {
+	switch strings.ToLower(Getenv("COLORTERM")) {
 	case "truecolor", "24bit":
 		return true
 	}
-	return os.Getenv("WT_SESSION") != ""
+	return Getenv("WT_SESSION") != ""
 }
 
 // xterm256CubeLevels are the six component levels of the xterm 6x6x6 color cube.
