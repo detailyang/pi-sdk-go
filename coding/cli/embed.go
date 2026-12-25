@@ -34,6 +34,8 @@ type EmbedProcess struct {
 	AgentDir string
 	// Terminal describes the terminals of the sessions in place of the process environment: TERM, COLORTERM and the like.
 	Terminal map[string]string
+	// Uncaught takes a panic of a background goroutine that nothing awaits. Pi ends its process there; without Uncaught so does the program.
+	Uncaught func(value any, stack []byte)
 }
 
 var embedOnce sync.Once
@@ -52,6 +54,9 @@ func SetupEmbedding(process EmbedProcess) {
 		}
 		if process.Terminal != nil {
 			tui.SetTerminalEnvironment(process.Terminal)
+		}
+		if process.Uncaught != nil {
+			codingagent.SetUncaughtGoroutineHandler(process.Uncaught)
 		}
 		enableViews()
 		prepareDocsBundle()

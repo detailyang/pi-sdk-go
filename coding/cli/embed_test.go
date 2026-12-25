@@ -340,3 +340,21 @@ func TestEmbeddedOfflineIsTheSessions(t *testing.T) {
 		t.Fatal("the process went offline with the session")
 	}
 }
+
+// A panic of a goroutine nothing awaits goes to the embedding program, which stays up.
+func TestEmbeddedUncaughtPanicReachesTheProgram(t *testing.T) {
+	got := make(chan any, 1)
+	defer codingagent.SetUncaughtGoroutineHandler(func(value any, _ []byte) { got <- value })()
+	go func() {
+		defer codingagent.RecoverUncaught()
+		panic("background")
+	}()
+	select {
+	case value := <-got:
+		if value != "background" {
+			t.Fatalf("value = %v", value)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the panic did not reach the program")
+	}
+}
