@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
 const detachedChildSleepEnv = "PIG_TEST_DETACHED_CHILD_SLEEP"
@@ -48,5 +50,33 @@ func TestTrackedShellKillsAStartedShell(t *testing.T) {
 	trackedDetachedChildren.mu.Unlock()
 	if left != 0 {
 		t.Fatalf("the kill kept %d tracked shells", left)
+	}
+}
+
+// The end of one embedded session kills the shells that session started and no other session's (D671).
+func TestSessionKillLeavesOtherSessionsShells(t *testing.T) {
+	sessions := []*sessionenv.Session{sessionenv.New(nil), sessionenv.New(nil)}
+	waited := make([]chan error, len(sessions))
+	for i, session := range sessions {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestDetachedChildSleepHelper$")
+		cmd.Env = append(os.Environ(), detachedChildSleepEnv+"=1")
+		setProcessGroup(cmd)
+		if err := startTrackedShell(cmd, session); err != nil {
+			t.Fatal(err)
+		}
+		waited[i] = make(chan error, 1)
+		go func() { waited[i] <- cmd.Wait(); UntrackDetachedChild(cmd.Process); releaseProcessGroup(cmd.Process) }()
+		defer KillSessionDetachedChildren(session)
+	}
+	KillSessionDetachedChildren(sessions[0])
+	select {
+	case <-waited[0]:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session's shell still runs")
+	}
+	select {
+	case <-waited[1]:
+		t.Fatal("another session's shell was killed")
+	case <-time.After(200 * time.Millisecond):
 	}
 }
