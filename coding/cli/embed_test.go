@@ -20,7 +20,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
-	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
@@ -121,6 +120,7 @@ func startEmbeddedClient(t *testing.T, ctx context.Context, options EmbeddedSess
 	go func() {
 		err := RunEmbeddedRPC(ctx, options)
 		_ = outW.Close()
+		_ = inR.Close()
 		c.done <- err
 	}()
 	go func() {
@@ -326,12 +326,11 @@ func TestEmbeddedSessionContainsAFactoryPanic(t *testing.T) {
 
 // --offline is the session's own: its registry stays off the network and its shells see PI_OFFLINE, unlike the process.
 func TestEmbeddedOfflineIsTheSessions(t *testing.T) {
-	ctx, session, end := beginEmbedded(t.Context(), &EmbeddedSession{Args: []string{"--offline"}, Env: []string{"A=1"}})
-	defer end(new(error))
+	session := embeddedEnvironment(EmbeddedSession{Args: []string{"--offline"}, Env: []string{"A=1"}})
 	if value, _ := session.Lookup("PI_OFFLINE"); value != "1" {
 		t.Fatalf("PI_OFFLINE = %q", value)
 	}
-	if codingagent.NewModelRegistryWithEnv(t.TempDir(), sessionenv.From(ctx).Overlay()).ModelNetworkEnabled() {
+	if codingagent.NewModelRegistryWithEnv(t.TempDir(), session.Overlay()).ModelNetworkEnabled() {
 		t.Fatal("an offline session's registry may use the network")
 	}
 	if _, set := os.LookupEnv("PI_OFFLINE"); set && !codingagent.ModelNetworkEnabled() {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/invocation"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 )
 
@@ -412,22 +413,33 @@ func (c *Conn) Start(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
+		defer crash.Recover()
+
 		defer wg.Done()
 		c.readLoop(ctx)
 	}()
 	go func() {
+		defer crash.Recover()
+
 		defer wg.Done()
 		c.writeLoop(ctx)
 	}()
 	c.writerStarted.Store(true)
 	go func() {
+		defer crash.Recover()
+
 		defer wg.Done()
 		c.heartbeatLoop(ctx)
 	}()
 	if c.peerExit != nil {
-		go c.endReadOnPeerExit(ctx)
+		go func() {
+			defer crash.Recover()
+			c.endReadOnPeerExit(ctx)
+		}()
 	}
 	go func() {
+		defer crash.Recover()
+
 		<-ctx.Done()
 		c.endLifetime()
 		if c.closing.Load() {
@@ -437,6 +449,8 @@ func (c *Conn) Start(ctx context.Context) {
 		c.fail(ctx.Err())
 	}()
 	go func() {
+		defer crash.Recover()
+
 		wg.Wait()
 		close(c.done)
 		// After Done: the keys that named the transcript's messages to the peer would hold the connection for as long as the messages are shown.
@@ -1037,7 +1051,7 @@ func (c *Conn) awaitRequest(ctx context.Context, env *Envelope, inactivity time.
 	}
 	if signal != nil && !signalAborted {
 		// The signal-only cancel follows the request frame, also when the signal ended after the flag was read: AfterFunc runs at once for a signal that already ended. The reply is still awaited, as Pi awaits the handler.
-		stop := context.AfterFunc(signal, func() {
+		stop := crash.ContextAfterFunc(signal, func() {
 			// The run's abort frame goes first, as for a cancelled request (beforeCancel): Pi aborts one signal for both, the run's own watcher syncs the runtimes on a goroutine of its own and can be late, and a runtime that reads the cancel alone has nothing that wakes a handler waiting on ctx.signal, so its loop can empty and report the handler as held.
 			if c.beforeCancel != nil {
 				c.beforeCancel()
@@ -1306,7 +1320,7 @@ func (c *Conn) startProducerTask(run func()) bool {
 	if c.closed.Load() || c.closing.Load() {
 		return false
 	}
-	c.producerTasks.Go(run)
+	c.producerTasks.Go(crash.Guard(run))
 	return true
 }
 
@@ -1957,6 +1971,8 @@ func (c *Conn) endRequestWindowByReport(requestID string) {
 	window.Close()
 	//portlint:allow golifetime AwaitSettled returns once the calls that waited for the window registered, which the dispatcher forces when the tool call ends, so the goroutine ends with the call
 	go func() {
+		defer crash.Recover()
+
 		window.AwaitSettled()
 		c.sendToolWindowSettled(requestID)
 	}()

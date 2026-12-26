@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/sortx"
 )
 
@@ -1238,6 +1239,8 @@ func (r *Registry) Invoke(ctx context.Context, plugin string, ref Ref, nodeKey, 
 	}
 	done := make(chan answer, 1)
 	go func() {
+		defer crash.Recover()
+
 		res, err := inv.Invoke(handlerCtx, Invocation{Mount: Ref{Key: snapRef.Key, Epoch: snapRef.Epoch}, Rev: snapRef.Rev, NodeKey: nodeKey, Intent: intent, Arg: arg, Ticket: ticket})
 		done <- answer{res, err}
 	}()

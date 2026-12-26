@@ -19,6 +19,7 @@ import (
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodeerrno"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
@@ -177,7 +178,7 @@ func (m *InteractiveMode) emergencyTerminalExit(reason string) {
 		// (set when shutdownFromSignal finishes dispose) so the input reader goroutine can
 		// return for stopInteractiveTui and Run() exits 0, while a blocked shutdown handler
 		// still hits the bound and exits 129.
-		time.AfterFunc(bound, finish)
+		crash.AfterFunc(bound, finish)
 		for !m.requestExit.Load() {
 			time.Sleep(time.Millisecond)
 		}
@@ -187,6 +188,8 @@ func (m *InteractiveMode) emergencyTerminalExit(reason string) {
 	// Run session_shutdown cleanup bounded by terminalLostExitTimeout (or test's signalShutdownWait).
 	done := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		m.shutdownFromSignal(false)
 		m.closeViewEndpoint()
 		close(done)
@@ -513,6 +516,8 @@ func (m *InteractiveMode) startTerminalInput(ctx context.Context, source io.Read
 	owner.done = make(chan struct{})
 	//portlint:allow asyncorder Node hands each stdin chunk to Pi's listener in arrival order (terminal.ts:281-283, :304) and ProcessTerminal.stop removes the listener; this router of a source that is not the terminal feeds the loop through the unbuffered inputReadCh and is joined by stopTerminalInput (<-owner.done); TestInteractiveShutdownJoinsInputBeforeTerminalTeardown holds the join, TestPendingTerminalInputBackpressuresReader the unbuffered hand-off
 	go func() {
+		defer crash.Recover()
+
 		defer close(owner.done)
 		owner.err = m.pumpTerminalInput(ctx, source, m.inputReadCh, m.inputErrCh)
 	}()
@@ -739,13 +744,15 @@ func (*InteractiveMode) rawInputChannels(ctx context.Context, source io.Reader) 
 	var stopClose func() bool
 	closeDone := make(chan struct{})
 	if closer, ok := source.(io.ReadCloser); ok {
-		stopClose = context.AfterFunc(ctx, func() {
+		stopClose = crash.ContextAfterFunc(ctx, func() {
 			closeErr = closer.Close()
 			close(closeDone)
 		})
 	}
 	//portlint:allow asyncorder a read worker Node has no counterpart of: its stdin chunks are events in arrival order (terminal.ts:304); each read goes to the router over the unbuffered data channel, and the returned stop function, which pumpTerminalInput defers, joins the worker (cancel, <-done); TestInteractiveShutdownReturnsReaderCloseErrorAfterJoining holds the join, TestPendingTerminalInputBackpressuresReader the one read ahead
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		disarmClose := func() {
 			if stopClose != nil {
@@ -832,6 +839,8 @@ func (m *InteractiveMode) dispatchInputChunk(ctx context.Context, data string, t
 	if pending := m.autocompletePending; pending != nil && !closedChannel(pending) {
 		ticket.await()
 		m.backgroundTasks.Go(func() {
+			defer crash.Recover()
+
 			select {
 			case <-pending:
 			case <-ctx.Done():
@@ -1495,7 +1504,10 @@ func (m *InteractiveMode) serveOwnerLoopUntil(wait func(context.Context) error) 
 	ctx, cancel := context.WithCancel(m.runCtx)
 	var workers sync.WaitGroup
 	idle := make(chan error, 1)
-	workers.Go(func() { idle <- wait(ctx) })
+	workers.Go(func() {
+		defer crash.Recover()
+		idle <- wait(ctx)
+	})
 	defer func() { cancel(); workers.Wait() }()
 	for {
 		select {

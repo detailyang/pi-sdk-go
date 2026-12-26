@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -25,6 +26,8 @@ func (m *InteractiveMode) openExternalEditorBuffer(ctx context.Context, command,
 		ownerCtx = ctx
 	}
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		result, runErr := openExternalEditorOn(ctx, m.editorTerminal(), initial, command)
 		m.runOnMain(ownerCtx, func() {
 			m.externalEditorActive = false

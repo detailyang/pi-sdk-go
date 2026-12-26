@@ -14,6 +14,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 	"github.com/Pi-in-Go/PiG/internal/sortx"
 )
@@ -470,6 +471,8 @@ func readLineContext(ctx context.Context, r io.Reader) (string, error) {
 	}
 	answered := make(chan answer, 1)
 	go func() {
+		defer crash.Recover()
+
 		line, err := readLine(r)
 		answered <- answer{line, err}
 	}()
@@ -495,6 +498,8 @@ func loginWithContext(ctx context.Context, provider ai.OAuthProviderInterface, c
 	}
 	finished := make(chan outcome, 1)
 	go func() {
+		defer crash.Recover()
+
 		credentials, err := provider.Login(callbacks)
 		finished <- outcome{credentials, err}
 	}()

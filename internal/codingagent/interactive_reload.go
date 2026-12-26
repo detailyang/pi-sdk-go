@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/ctxowner"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -74,6 +75,8 @@ func (m *InteractiveMode) awaitReloadStep(parent context.Context, work func(cont
 	done := make(chan struct{})
 	var err error
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		err = work(ctx)
 	}()

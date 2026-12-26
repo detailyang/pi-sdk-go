@@ -22,6 +22,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/uiview"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // UIBridge translates extension→host call messages into real UI/action method
@@ -901,7 +902,7 @@ func (b *UIBridge) schedulePush() {
 	w.pending = true
 	if !w.started {
 		w.started = true
-		w.wg.Go(b.runFrontendPushes)
+		w.wg.Go(crash.Guard(b.runFrontendPushes))
 	}
 }
 
@@ -3385,7 +3386,7 @@ func (b *UIBridge) handleCustom(ctx context.Context, extName string, owner *Conn
 			Error: &ErrorInfo{Code: "cancelled", Message: err.Error()},
 		}, nil
 	}
-	stopCancel := context.AfterFunc(ctx, func() { proxy.Close(nil) })
+	stopCancel := crash.ContextAfterFunc(ctx, func() { proxy.Close(nil) })
 	defer stopCancel()
 
 	host := &customOverlayHost{ctx: ctx, bridge: b, extName: extName, owner: owner, key: p.Key, ui: ui}

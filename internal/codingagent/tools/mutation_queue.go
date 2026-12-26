@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/Pi-in-Go/PiG/agent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodepath"
 	"github.com/Pi-in-Go/PiG/internal/resolvepath"
 )
@@ -168,6 +169,8 @@ func (t *MutationTicket) WaitContext(ctx context.Context) error {
 // recover here would hide a double Release instead of surfacing it.
 func (t *MutationTicket) handOff(rest []<-chan struct{}) {
 	go func() {
+		defer crash.Recover()
+
 		for _, prev := range rest {
 			<-prev
 		}

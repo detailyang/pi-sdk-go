@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/procpolicy"
 )
 
@@ -183,7 +184,10 @@ func parallelOver(items []int, work func(part []int)) {
 	}
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Go(func() { work(items[w*len(items)/workers : (w+1)*len(items)/workers]) })
+		wg.Go(func() {
+			defer crash.Recover()
+			work(items[w*len(items)/workers : (w+1)*len(items)/workers])
+		})
 	}
 	wg.Wait()
 }
@@ -232,7 +236,10 @@ func parallelOverWeighted(items []int, weight func(item int) int64, minWeight in
 			}
 		}
 		part := items[start:end]
-		wg.Go(func() { work(part) })
+		wg.Go(func() {
+			defer crash.Recover()
+			work(part)
+		})
 		start = end
 	}
 	wg.Wait()

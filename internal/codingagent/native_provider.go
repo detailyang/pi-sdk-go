@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/allocsize"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type registeredNativeProvider struct {
@@ -104,6 +105,8 @@ func (r *ModelRegistry) NativeProviderAuth(ctx context.Context, id string, overr
 	}
 	done := make(chan outcome, 1)
 	go func() {
+		defer crash.Recover()
+
 		resolved, err := p.ResolveAuth(ctx, credentials, overrides)
 		done <- outcome{resolved, err}
 	}()
@@ -127,6 +130,8 @@ func (r *ModelRegistry) refreshNativeProviders(ctx context.Context, selected []s
 			continue
 		}
 		wg.Go(func() {
+			defer crash.Recover()
+
 			if err := r.refreshNativeProvider(ctx, native.provider, network, force); err != nil && ctx.Err() == nil {
 				mu.Lock()
 				failures[id] = err

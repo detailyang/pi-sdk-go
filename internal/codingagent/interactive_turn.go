@@ -13,6 +13,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/imageprocessing"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
@@ -327,6 +328,8 @@ func (m *InteractiveMode) startTurn(ctx context.Context, prompt string, images [
 	session, runner := m.opts.SessionHandle, m.newRunner
 
 	go func() {
+		defer crash.Recover()
+
 		// Deferred first, so it closes last: after the settlement below, agent_settled included.
 		defer close(ended)
 		rejected := false
@@ -545,6 +548,8 @@ func (m *InteractiveMode) startExtensionCommand(runner *inproc.Runner, name, arg
 	m.startedCommand = returned
 	m.queueMu.Unlock()
 	go func() {
+		defer crash.Recover()
+
 		defer close(returned)
 		runner.ExecuteCommand(baseCtx, name, args)
 	}()
@@ -579,6 +584,8 @@ func (m *InteractiveMode) afterExtensionCommand(returned <-chan struct{}, fn fun
 		stopped = ctx.Done()
 	}
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		select {
 		case <-returned:
 			m.runOnMain(ctx, fn)

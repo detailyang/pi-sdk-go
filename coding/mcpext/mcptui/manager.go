@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/mcpext"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -330,6 +331,8 @@ func ShowManager(ctx context.Context, ui extension.UIContext, events mcpext.Even
 		view := NewMcpManagerView(host, themeOf(theme), keybindingsOf(keybindings))
 		view.SetCopyToClipboard(copyToClipboard)
 		running.Go(func() {
+			defer crash.Recover()
+
 			if err := manage(view); err != nil {
 				if events.Notify != nil {
 					events.Notify(err.Error(), "error")

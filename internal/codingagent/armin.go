@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -197,6 +198,8 @@ func (a *ArminComponent) startAnimation(post func(context.Context, func()) error
 	a.cancel = cancel
 	a.animationDone = make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(a.animationDone)
 		ticker := time.NewTicker(a.frameInterval())
 		defer ticker.Stop()

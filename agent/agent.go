@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 )
 
@@ -1218,7 +1219,7 @@ func (a *Agent) claimRun(ctx context.Context, busy error) error {
 	signal.active.Store(true)
 	a.runContext = signal
 	a.runCancel = cancel
-	a.stopParentCancel = context.AfterFunc(ctx, cancel)
+	a.stopParentCancel = crash.ContextAfterFunc(ctx, cancel)
 	if ctx.Err() != nil {
 		cancel()
 	}

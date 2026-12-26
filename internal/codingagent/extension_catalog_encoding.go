@@ -9,6 +9,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // extensionCatalogEncoding caches only the model projection: the chat catalog and the typed (image and classifier) models. It compares an owned snapshot of the composed metadata and registration order for the chat catalog, and drops the typed encoding on every committed registry change (invalidateTyped, called from the registry change observer that also publishes the catalog) or chat catalog change; provider auth and errors are read on every publication. The cache is owned by one bridge binding and retains one catalog, not a history of revisions.
@@ -113,6 +114,8 @@ func (c *extensionCatalogEncoding) state(registry *ModelRegistry, catalog []*ai.
 		var snapshotOK bool
 		var cloned sync.WaitGroup
 		cloned.Go(func() {
+			defer crash.Recover()
+
 			var input reflect.Value
 			if input, snapshotOK = cloneCatalogInput(reflect.ValueOf(values)); snapshotOK {
 				snapshot = input.Interface().([]*ai.Model)

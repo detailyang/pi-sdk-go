@@ -1,6 +1,10 @@
 package ai
 
-import "context"
+import (
+	"context"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
+)
 
 // OperationSignal normalizes an optional public signal without imposing a deadline: a nil signal becomes a context that is never cancelled.
 //
@@ -27,6 +31,8 @@ func RaceWithAbortSignal[T any](signal context.Context, operation func() (T, err
 	}
 	settled := make(chan outcome, 1)
 	go func() {
+		defer crash.Recover()
+
 		value, err := operation()
 		settled <- outcome{value, err}
 	}()

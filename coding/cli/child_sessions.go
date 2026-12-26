@@ -17,6 +17,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
 
@@ -179,6 +180,8 @@ func createChildSession(ctx context.Context, services *coding.AgentSessionServic
 	child := &childSession{session: session, closedCh: make(chan struct{})}
 	if request.ParentDone != nil {
 		go func(parentDone, closed <-chan struct{}, s *coding.Session) {
+			defer crash.Recover()
+
 			select {
 			case <-parentDone:
 				s.RequestAbort()

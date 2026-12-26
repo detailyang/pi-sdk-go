@@ -22,6 +22,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsclock"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/telemetry"
@@ -203,6 +204,8 @@ func aiInstrumentsFor(adapter telemetry.TelemetryMetrics) *aiInstrumentSet {
 		}
 		aiInstruments.weak[key] = instruments
 		runtime.AddCleanup(address, func(key weak.Pointer[byte]) {
+			defer crash.Recover()
+
 			aiInstruments.Lock()
 			delete(aiInstruments.weak, key)
 			aiInstruments.Unlock()

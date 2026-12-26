@@ -4,6 +4,8 @@ import (
 	"context"
 	"math"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // nodeTimerMaxMs is Node's TIMEOUT_MAX, the largest delay setTimeout accepts.
@@ -76,7 +78,7 @@ func CombineAbortSignals(signals ...context.Context) CombinedAbortSignal {
 			abort(context.Cause(signal))
 			break
 		}
-		stops = append(stops, context.AfterFunc(signal, func() { abort(context.Cause(signal)) }))
+		stops = append(stops, crash.ContextAfterFunc(signal, func() { abort(context.Cause(signal)) }))
 	}
 	return CombinedAbortSignal{Signal: combined, abort: abort, Cleanup: func() {
 		for _, stop := range stops {

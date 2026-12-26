@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -78,6 +79,8 @@ func (m *InteractiveMode) completeProviderAuthentication(providerID, providerNam
 			ctx = context.Background()
 		}
 		m.backgroundTasks.Go(func() {
+			defer crash.Recover()
+
 			// upstream: packages/coding-agent/src/modes/interactive/interactive-mode.ts:completeProviderAuthentication
 			refreshCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
@@ -190,6 +193,8 @@ func (m *InteractiveMode) finishProviderAuthentication(providerID, actionLabel s
 		return m.modelSelectionGeneration == generation && m.currentSession() == session && m.opts.SessionHandle == handle && m.opts.Model == expected
 	}
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		var model *ai.Model
 		var err error
 		if builder == nil {

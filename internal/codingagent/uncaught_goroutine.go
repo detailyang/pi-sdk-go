@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Pi-in-Go/PiG/chord"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 var uncaughtGoroutineHandler atomic.Pointer[func(value any, stack []byte)]
@@ -21,8 +22,14 @@ var uncaughtGoroutineHandler atomic.Pointer[func(value any, stack []byte)]
 func SetUncaughtGoroutineHandler(handler func(value any, stack []byte)) (restore func()) {
 	uncaughtGoroutineHandler.Store(&handler)
 	previous := chord.SetUncaughtErrorReporter(func(err error) {
+		if crash.Report(err, debug.Stack()) { // pig additive (D671): only that session ends
+			return
+		}
 		//portlint:allow golifetime the handler ends the process, as the rethrow of an unhandled failure reaches uncaughtException; nothing outlives it
-		go handler(err, nil)
+		go func() {
+			defer crash.Recover()
+			handler(err, nil)
+		}()
 	})
 	return func() {
 		uncaughtGoroutineHandler.CompareAndSwap(&handler, nil)
@@ -39,6 +46,9 @@ func RecoverUncaught() {
 }
 
 func reportUncaught(value any, stack []byte) {
+	if crash.Report(value, stack) { // pig additive (D671): only that session ends
+		return
+	}
 	handler := uncaughtGoroutineHandler.Load()
 	if handler == nil {
 		panic(value)
@@ -56,6 +66,8 @@ type backgroundGroup struct {
 // Go runs task in a new goroutine that the group's Wait joins.
 func (g *backgroundGroup) Go(task func()) {
 	g.WaitGroup.Go(func() {
+		defer crash.Recover()
+
 		if g.recoverUncaught != nil {
 			defer g.recoverUncaught()
 		} else {

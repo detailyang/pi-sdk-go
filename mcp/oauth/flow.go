@@ -15,6 +15,7 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 	"github.com/Pi-in-Go/PiG/mcp"
@@ -908,6 +909,8 @@ func (a *oauthAdapter) OnUnauthorized(ctx context.Context, unauthorized mcp.Unau
 		a.inFlight = flight
 		flowCtx := context.WithoutCancel(ctx)
 		go func() {
+			defer crash.Recover()
+
 			scope := challenge.Scope
 			var result OAuthFlowResult
 			var err error

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -1217,7 +1218,7 @@ func (s *viewSurface) drawnLocked() {
 func (s *viewSurface) scheduleLoaderLocked(gen uint64, l *viewLoader) {
 	drawn := s.draws
 	s.loaderTimers++
-	time.AfterFunc(l.interval, func() {
+	crash.AfterFunc(l.interval, func() {
 		s.mu.Lock()
 		s.loaderTimers--
 		if s.closed || s.loaderGen != gen {

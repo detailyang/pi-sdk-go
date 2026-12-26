@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 )
 
@@ -216,6 +217,8 @@ func (h *rpcHost) bind(ctx context.Context, session *coding.Session, event exten
 			// The drain notification can follow the response frame of a command the host has not delivered yet: Pi's loop was still alive until that response was written. Waiting here would block the host's frame loop, which the join's suspension reports may need, so the exit waits apart from it. The host takes the loop-drain checkpoint before it calls this handler, so the join awaits a command that waits on exec, a session change or another host call, and a Node command until its own process reports that nothing keeps its loop alive; it does not await a command that waits only on a dialog, which stdin can no longer answer. The goroutine belongs to the process, not to runRPC: it ends in h.drain, the process exit, so no owner joins it.
 			//portlint:allow asyncorder the exit waits apart from the host's frame loop for the join to go idle (<-join.idle() is the ordering point) and then drains, as Pi's loop stays alive until the last response was written (rpc-mode.ts:744-766 shutdown, :807-832 checkShutdownRequested and onInputEnd)
 			go func() {
+				defer crash.Recover()
+
 				<-join.idle()
 				h.drain()
 			}()
@@ -424,6 +427,8 @@ func (h *rpcHost) forward(session *coding.Session) {
 	events := session.Events()
 	h.forwarding.Add(1)
 	h.forwarders.Go(func() {
+		defer crash.Recover()
+
 		defer h.forwarding.Add(-1)
 		for ev := range events {
 			if coding.AcknowledgeEvent(ev) || h.detached.Load() {

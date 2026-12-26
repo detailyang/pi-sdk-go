@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // kernelFrameTimer is the frameTimer that keeps the owner loop's frame deadline on a timerfd. The Go runtime sleeps in epoll_wait, whose timeout is whole milliseconds, so a runtime timer
@@ -37,6 +39,8 @@ func newKernelFrameTimer() frameTimer {
 	d := &kernelFrameTimer{c: make(chan time.Time, 1), file: os.NewFile(uintptr(fd), "frame-deadline"), done: done, fd: fd}
 	// The timer's own goroutine: Close ends it by closing the descriptor and returns once it has closed done.
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		d.read()
 	}()

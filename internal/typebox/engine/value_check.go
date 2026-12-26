@@ -28,6 +28,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/internal/chord/chordjson"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/typebox"
 )
 
@@ -239,7 +240,10 @@ func (s *Session) serveValue(member string, args []any, fail func(name, message 
 	s.mu.Unlock()
 	schema, value := schemaData(args[0]), valueData(args[1])
 	//portlint:allow golifetime the walk ends through walk.cancel, which Session.Close and forget close, and every send and receive it makes selects on it
-	go walk.run(member, schema, value)
+	go func() {
+		defer crash.Recover()
+		walk.run(member, schema, value)
+	}()
 	return s.await(walk, fail)
 }
 

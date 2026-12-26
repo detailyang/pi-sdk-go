@@ -30,6 +30,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonvalid"
 	"github.com/Pi-in-Go/PiG/internal/nodeerrno"
 	"github.com/Pi-in-Go/PiG/internal/nodefs"
@@ -606,7 +607,9 @@ func scanParallel(ctx context.Context, f *os.File, p *summaryPartial, start, end
 		if i == 0 {
 			parts[0] = p.fork()
 		}
-		wg.Go(func() { //portlint:allow gorecover parallel split of one sequential scan joined by wg; a panic in scanRange is the same crash the sequential path (scanRange above) raises
+		wg.Go(func() {
+			defer crash.Recover()
+			//portlint:allow gorecover parallel split of one sequential scan joined by wg; a panic in scanRange is the same crash the sequential path (scanRange above) raises
 			errs[i] = parts[i].scanRange(ctx, f, bounds[i], bounds[i+1], fast, &names[i])
 		})
 	}
@@ -650,7 +653,7 @@ func summarizeSessionFileWith(ctx context.Context, path string, st os.FileInfo, 
 	}
 	defer func() { _ = f.Close() }()
 	interrupted := make(chan struct{})
-	stopInterrupt := context.AfterFunc(ctx, func() { _ = f.Close(); close(interrupted) })
+	stopInterrupt := crash.ContextAfterFunc(ctx, func() { _ = f.Close(); close(interrupted) })
 	defer func() {
 		if !stopInterrupt() {
 			<-interrupted

@@ -16,6 +16,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/invocation"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/resolvepath"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -169,6 +170,8 @@ func (m *InteractiveMode) setupExtensionShortcutListener(ctx context.Context) {
 			for _, entry := range entries {
 				if tui.MatchesKeyID(data, entry.Key) {
 					go func() {
+						defer crash.Recover()
+
 						if err := entry.Shortcut.Handler(ctx); err != nil {
 							// pig divergence (D56): the lifecycle handler reports a failed subprocess connection once, including interrupted shortcuts.
 							if _, owned := errors.AsType[*invocation.LifecycleError](err); owned {

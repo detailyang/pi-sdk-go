@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	_ "github.com/Pi-in-Go/PiG/internal/tlsdistrust" // hardens http.DefaultClient (pig additive (D191))
 )
 
@@ -120,7 +121,11 @@ func fetchJSON(ctx context.Context, method, url string, headers http.Header, bod
 func openStream(ctx context.Context, url string, headers http.Header, onSent func()) (*http.Response, error) {
 	sent := onceFunc(onSent)
 	defer sent()
-	trace := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { sent() }}
+	scope := crash.Current() // pig additive (D671): the callback runs on a goroutine of a pooled connection
+	trace := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) {
+		defer scope.Recover()
+		sent()
+	}}
 	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodGet, url, nil)
 	if err != nil {
 		return nil, &fetchError{cause: err}

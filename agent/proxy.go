@@ -19,6 +19,7 @@ import (
 	_ "github.com/Pi-in-Go/PiG/internal/tlsdistrust" // hardens http.DefaultClient (pig additive (D191))
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // ProxyAssistantMessageEventType is the closed `type` union of a proxy event (proxy.ts ProxyAssistantMessageEvent).
@@ -281,6 +282,8 @@ func StreamProxy(ctx context.Context, model *ai.Model, transcript ai.TranscriptC
 	converter := &proxyEventConverter{partial: partial, toolArguments: map[proxyArgumentsKey]*ai.ToolCallArgumentsStream{}}
 	body, err := buildProxyRequest(model, transcript, options)
 	go func(runErr error) {
+		defer crash.Recover()
+
 		if runErr == nil {
 			runErr = runProxyRequest(ctx, options, body, converter, stream)
 		}

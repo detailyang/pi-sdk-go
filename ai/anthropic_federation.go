@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 	"github.com/Pi-in-Go/PiG/internal/jsonwire"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
@@ -262,7 +263,13 @@ func (cache *anthropicTokenCache) startLocked(force, advisory bool) *anthropicTo
 	}
 	cache.pending = refresh
 	cache.tasks.Go(func() {
-		token, err := cache.provider(cache.ctx, force)
+		defer crash.Recover()
+
+		var token anthropicAccessToken
+		err := crash.Call(func() (err error) {
+			token, err = cache.provider(cache.ctx, force)
+			return err
+		})
 		cache.mu.Lock()
 		if err == nil {
 			cache.cached = &token
@@ -319,9 +326,17 @@ type anthropicFederationLease struct {
 func acquireAnthropicFederationClient(baseURL string, federation anthropicFederation, fetch *http.Client) *anthropicFederationLease {
 	raw, _ := json.Marshal([]any{baseURL, federation})
 	key := string(raw)
-	var closing *anthropicFederationClient
+	client, closing := shareAnthropicFederationClient(key, baseURL, federation, fetch)
+	if closing != nil {
+		closing.tokens.Close()
+	}
+	return &anthropicFederationLease{client: client}
+}
+
+func shareAnthropicFederationClient(key, baseURL string, federation anthropicFederation, fetch *http.Client) (client, closing *anthropicFederationClient) {
 	anthropicFederationClients.Lock()
-	client := anthropicFederationClients.current
+	defer anthropicFederationClients.Unlock()
+	client = anthropicFederationClients.current
 	if client == nil || client.key != key || client.fetch != fetch {
 		if client != nil {
 			client.retired = true
@@ -336,11 +351,7 @@ func acquireAnthropicFederationClient(baseURL string, federation anthropicFedera
 		anthropicFederationClients.current = client
 	}
 	client.users++
-	anthropicFederationClients.Unlock()
-	if closing != nil {
-		closing.tokens.Close()
-	}
-	return &anthropicFederationLease{client: client}
+	return client, closing
 }
 
 func (lease *anthropicFederationLease) release() {

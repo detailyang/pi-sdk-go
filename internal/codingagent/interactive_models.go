@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -52,9 +53,11 @@ func (r modelSelectorRuntime) StartModelSelectorTask(refresh func(context.Contex
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		defer cancel()
 		if background != nil {
-			defer context.AfterFunc(background, cancel)()
+			defer crash.ContextAfterFunc(background, cancel)()
 		}
 		refresh(ctx)
 	})
@@ -218,6 +221,8 @@ func (m *InteractiveMode) awaitModelChange(ctx context.Context, work func() erro
 		return
 	}
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		err := work()
 		m.runOnMain(ctx, func() {
 			if ctx.Err() != nil {
@@ -373,6 +378,8 @@ func (m *InteractiveMode) showScopedModels() {
 	refresh := make(chan scopedModelsRefresh, 1)
 	done := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		status := "Model catalogs refreshed."
 		kind := tui.RefreshStatusSuccess

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
 )
@@ -207,7 +208,7 @@ func NewClient(options ClientOptions) *Client {
 		requestHandlers:  map[string]listenerEntry[RequestHandler]{},
 		notifications:    map[string][]listenerEntry[NotificationListener]{},
 		afterFunc: func(d time.Duration, f func()) func() bool {
-			return time.AfterFunc(d, f).Stop
+			return crash.AfterFunc(d, f).Stop
 		},
 	}
 	caps := ClientCapabilities{}
@@ -986,6 +987,8 @@ func (c *Client) Listen(ctx context.Context, filter SubscriptionFilter) (*Subscr
 
 	//portlint:allow golifetime subscription stream ends when server finishes, client closes, or Subscription.Close is called
 	go func() {
+		defer crash.Recover()
+
 		_, err := c.requestInternalWithSend(
 			subCtx,
 			"subscriptions/listen",
@@ -1290,7 +1293,7 @@ func (c *Client) requestInternalWithSend(ctx context.Context, method string, par
 	c.armTimeoutLocked(key, entry)
 	// The spec forbids cancelling `initialize`. The callback needs c.mu, so it
 	// cannot run before the request is registered.
-	entry.stopAbort = context.AfterFunc(ctx, func() {
+	entry.stopAbort = crash.ContextAfterFunc(ctx, func() {
 		c.cancelPending(key, NewMcpAbortError(""), method != "initialize", abortReason(ctx))
 	})
 	c.wg.Add(1)
@@ -1298,6 +1301,8 @@ func (c *Client) requestInternalWithSend(ctx context.Context, method string, par
 
 	sending = true
 	go func() {
+		defer crash.Recover()
+
 		defer c.wg.Done()
 		defer place()
 		slot.Wait()
@@ -1492,6 +1497,8 @@ func (c *Client) startRequest(message JSONRPCMessage) {
 	c.wg.Add(1)
 	c.mu.Unlock()
 	go func() {
+		defer crash.Recover()
+
 		defer c.wg.Done()
 		c.serveRequest(ctx, transport, handler, key, message)
 	}()
@@ -1699,6 +1706,8 @@ func (c *Client) cancelPending(key string, err error, notifyServer bool, reason 
 	if notify {
 		raw, _ := json.Marshal(CancelledNotification{RequestID: requestIDFromKey(key), Reason: reason})
 		go func() {
+			defer crash.Recover()
+
 			defer c.wg.Done()
 			//portlint:allow ctxbackground the cancel notification must outlive the cancelled request's context
 			if sendErr := transport.Send(context.Background(), NewNotification("notifications/cancelled", raw)); sendErr != nil {

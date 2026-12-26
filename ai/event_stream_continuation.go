@@ -3,6 +3,8 @@ package ai
 import (
 	"context"
 	"slices"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Ports packages/ai/src/utils/event-stream.ts (the async iterator and result promise of EventStream).
@@ -65,7 +67,7 @@ func (iterator *continuationEventIterator) next() *continuationPromise[eventDeli
 		iterator.waiting.resolve(eventDelivery{done: true})
 	} else {
 		if iterator.stopCancel == nil {
-			iterator.stopCancel = context.AfterFunc(iterator.ctx, iterator.cancel)
+			iterator.stopCancel = crash.ContextAfterFunc(iterator.ctx, iterator.cancel)
 		}
 		stream.waiters = append(stream.waiters, &iterator.waiter)
 		stream.mu.Unlock()

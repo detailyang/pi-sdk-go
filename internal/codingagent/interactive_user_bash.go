@@ -3,6 +3,8 @@ package codingagent
 import (
 	"context"
 	"errors"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Ports packages/coding-agent/src/modes/interactive/interactive-mode.ts.
@@ -27,14 +29,16 @@ func (m *InteractiveMode) startUserBashTask(ctx context.Context, work func(*user
 		return
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
-	stopOwner := context.AfterFunc(owner, cancel)
-	stopAbort := context.AfterFunc(m.abortCtx, cancel)
+	stopOwner := crash.ContextAfterFunc(owner, cancel)
+	stopAbort := crash.ContextAfterFunc(m.abortCtx, cancel)
 	task := &userBashTask{ctx: taskCtx, owner: owner, cancel: cancel, done: make(chan struct{})}
 	if m.userBashTasks == nil {
 		m.userBashTasks = make(map[*userBashTask]struct{})
 	}
 	m.userBashTasks[task] = struct{}{}
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		defer close(task.done)
 		defer func() {
 			cancel()

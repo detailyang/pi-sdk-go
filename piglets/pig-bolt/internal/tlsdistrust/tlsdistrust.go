@@ -26,6 +26,10 @@ import (
 	"sync"
 )
 
+// catch, deferred, turns a panic of the verification into its error in an embedding program, where net/http runs it on a goroutine of its own.
+// guard.go sets it; the Piglets' copies of this file run in processes of their own and leave it.
+var catch = func(*error) {} // pig additive (D671)
+
 // ErrDistrusted is matched by errors.Is for every [DistrustedError].
 var ErrDistrusted = errors.New("tls: distrusted CA in certificate chain")
 
@@ -132,7 +136,8 @@ func Harden(config *tls.Config) *tls.Config {
 		config = config.Clone()
 	}
 	prior := config.VerifyConnection
-	config.VerifyConnection = func(state tls.ConnectionState) error {
+	config.VerifyConnection = func(state tls.ConnectionState) (err error) {
+		defer catch(&err)
 		if err := Verify(state); err != nil {
 			return err
 		}

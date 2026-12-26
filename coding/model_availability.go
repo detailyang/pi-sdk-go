@@ -12,6 +12,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type modelRuntimeSnapshot struct {
@@ -388,6 +389,8 @@ func (runtime *ModelRuntime) refreshAvailability(ctx context.Context, options ai
 			errorSeq := state.errorSeq
 			state.mu.Unlock()
 			tasks.Go(func() {
+				defer crash.Recover()
+
 				settled <- providerResult{id: id, err: runtime.refreshProviderAvailability(ctx, id, seq, errorSeq)}
 			})
 		}

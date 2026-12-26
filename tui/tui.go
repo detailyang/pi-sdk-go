@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/goroutineid"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
@@ -1607,7 +1608,7 @@ func NewTuiMainScreen(terminal Terminal, showHardwareCursor *bool, logDirectory 
 		terminalBackground: &terminalBackgroundQueries{},
 		now:                time.Now,
 		afterFunc: func(d time.Duration, fn func()) stoppableTimer {
-			return time.AfterFunc(d, fn)
+			return crash.AfterFunc(d, fn)
 		},
 		logDirectory: logDirectory,
 	}
@@ -1630,7 +1631,7 @@ func NewWithOutput(out io.Writer, cols, rows int) *TuiMainScreen {
 		showHardwareCursor: Getenv("PI_HARDWARE_CURSOR") == "1",
 		now:                time.Now,
 		afterFunc: func(d time.Duration, fn func()) stoppableTimer {
-			return time.AfterFunc(d, fn)
+			return crash.AfterFunc(d, fn)
 		},
 	}
 	t.setSize(cols, rows)
@@ -1772,7 +1773,10 @@ func (t *tuiBase) queueGeometryLocked(width, height int) {
 	if !t.notifyingGeometry && (t.pendingWidth != 0 || t.pendingHeight != 0) {
 		t.notifyingGeometry = true
 		//portlint:allow golifetime ends once no size is pending or the renderer stopped, and a stop discards the pending sizes (Go-only, no tui.ts counterpart); a callback may re-enter the TUI, so it runs off the frame
-		go t.notifyGeometryChanges()
+		go func() {
+			defer crash.Recover()
+			t.notifyGeometryChanges()
+		}()
 	}
 }
 

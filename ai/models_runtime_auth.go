@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 func (m *Models) supersedeProviderRefreshLocked(id string) uint64 {
@@ -376,6 +378,8 @@ func (m *Models) LoginProvider(ctx context.Context, provider *ModelsProvider, au
 	started := make(chan struct{})
 	mutation := make(chan error, 1)
 	m.operations.Go(func() {
+		defer crash.Recover()
+
 		_, err := m.credentials.Modify(ctx, providerID, func(*Credential) (*Credential, error) { close(started); return new(credential), nil })
 		mutation <- err
 	})

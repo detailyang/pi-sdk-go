@@ -5,6 +5,8 @@ package ai
 import (
 	"iter"
 	"runtime"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // pull is iter.Pull for the race detector's builds, built on a goroutine and two unbuffered channels.
@@ -71,7 +73,10 @@ func (p *racePull[V]) switchTo(proceed bool) racePullEvent[V] {
 		p.started = true
 		p.resume = make(chan bool)
 		p.events = make(chan racePullEvent[V])
-		go p.run()
+		go func() {
+			defer crash.Recover()
+			p.run()
+		}()
 	}
 	p.resume <- proceed
 	return <-p.events

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	sdkjson "github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // upstream: .upstream/v0.99.1/packages/ai/src/utils/validation.ts:317-339 (validateToolArguments returns structuredClone of
@@ -114,7 +115,7 @@ func (c *argumentEncodingCache) keep(arguments JsonObject, order schemaObjectOrd
 	c.kept++
 	entry.seq = c.kept
 	// The entry holds a copy of the arguments' tree, never the arguments' own map, so it does not keep that map reachable.
-	entry.release = runtime.AddCleanup(argumentsObject(arguments), c.release, argumentEncodingName{key: entry.key, seq: entry.seq})
+	entry.release = runtime.AddCleanup(argumentsObject(arguments), crash.Cleanup(c.release), argumentEncodingName{key: entry.key, seq: entry.seq})
 	if previous, ok := c.entries[entry.key]; ok {
 		c.forget(previous)
 	}

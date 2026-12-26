@@ -15,6 +15,7 @@ import (
 	extsource "github.com/Pi-in-Go/PiG/coding/extension/source"
 	"github.com/Pi-in-Go/PiG/coding/packagecontent"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodepath"
 	"github.com/Pi-in-Go/PiG/internal/packagemanager"
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
@@ -236,6 +237,8 @@ func driveConfigSelector(ui *tui.TuiMainScreen, selector *tui.ConfigSelectorComp
 	errCh := make(chan error, 1)
 	readDone := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(readDone)
 		errCh <- tui.ReadInputStream(ctx, source, func(data []byte) {
 			select {

@@ -18,6 +18,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 	"github.com/Pi-in-Go/PiG/internal/jsonstringify"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
@@ -733,7 +734,10 @@ func (c *mcpCLI) list(ctx context.Context, loaded LoadedMcpConfig, asJSON bool, 
 	reports := make([]serverReport, len(loaded.Servers))
 	var wg sync.WaitGroup
 	for i, entry := range loaded.Servers {
-		wg.Go(func() { reports[i] = c.report(ctx, entry, credentials) })
+		wg.Go(func() {
+			defer crash.Recover()
+			reports[i] = c.report(ctx, entry, credentials)
+		})
 	}
 	wg.Wait()
 	failed := len(loaded.Errors) > 0
@@ -922,6 +926,8 @@ func (p *redirectPrompt) PromptForRedirectURL(ctx context.Context) (string, erro
 	_, _ = io.WriteString(output, "If the browser cannot reach this machine, paste the URL it was redirected to: ")
 	answer := make(chan string, 1)
 	go func() {
+		defer crash.Recover()
+
 		// The read cannot be interrupted; it ends when the terminal answers or the process exits, as upstream's readline leaves stdin open.
 		line, err := bufio.NewReader(input).ReadString('\n')
 		if err == nil || line != "" {

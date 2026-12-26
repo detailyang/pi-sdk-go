@@ -19,6 +19,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/coding/extension/pigsdk"
 	upgradeplan "github.com/Pi-in-Go/PiG/extensions/sdk/upgrade/plan"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 	"github.com/Pi-in-Go/PiG/internal/pigsdklock"
 	"github.com/Pi-in-Go/PiG/internal/toolchain"
@@ -97,10 +98,12 @@ func runAnalysisDriver(ctx context.Context, configRoot, sdkRoot, command string,
 		if err := cmd.Start(); err != nil {
 			return nil, fmt.Errorf("go run %s: %w", analysisDriver, err)
 		}
-		stopDriver := context.AfterFunc(ctx, func() { _ = stdin.Close() })
+		stopDriver := crash.ContextAfterFunc(ctx, func() { _ = stdin.Close() })
 		// The request can exceed a pipe's buffer, which the driver empties once it runs, and a cold build comes first: write it beside the wait.
 		written := make(chan struct{})
 		go func() {
+			defer crash.Recover()
+
 			defer close(written)
 			_, _ = stdin.Write(append(request, '\n'))
 		}()

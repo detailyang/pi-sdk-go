@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // notifyOAuthSignalRelease (ext→host) reports that the extension no longer holds the AbortSignal it received with request_id, so the host stops forwarding the caller's abort to it.
@@ -35,7 +37,7 @@ func (c *Conn) forwardAbort(signalCtx context.Context, requestID string) {
 	if f.stops == nil {
 		f.stops = make(map[string]func() bool)
 	}
-	f.stops[requestID] = context.AfterFunc(signalCtx, func() {
+	f.stops[requestID] = crash.ContextAfterFunc(signalCtx, func() {
 		f.mu.Lock()
 		delete(f.stops, requestID)
 		f.mu.Unlock()

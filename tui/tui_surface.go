@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -209,7 +210,7 @@ func newTuiSurface(out io.Writer, session frontend.Session, onApplyError func(er
 		showHardwareCursor: Getenv("PI_HARDWARE_CURSOR") == "1",
 		now:                time.Now,
 		afterFunc: func(d time.Duration, fn func()) stoppableTimer {
-			return time.AfterFunc(d, fn)
+			return crash.AfterFunc(d, fn)
 		},
 		session:        session,
 		structured:     structuredTranscriptOptions(session),

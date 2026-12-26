@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // ProviderBrandStyle colors text for animation time elapsed (ProviderBrandStyle).
@@ -120,6 +121,8 @@ const BrandAnimationFrame = 50 * time.Millisecond
 func StartBrandAnimation(requestRender func(), isAnimating func() bool) (stop func()) {
 	done, finished := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(finished)
 		ticker := time.NewTicker(BrandAnimationFrame)
 		defer ticker.Stop()

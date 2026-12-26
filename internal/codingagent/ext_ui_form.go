@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -66,7 +67,7 @@ func (u *ExtUIContext) runInlineFormCard(ctx context.Context, req extension.Form
 		u.m.programStatusReporter().Report()
 		if req.TimeoutMs > 0 {
 			id := formID
-			timer = time.AfterFunc(time.Duration(req.TimeoutMs)*time.Millisecond, func() {
+			timer = crash.AfterFunc(time.Duration(req.TimeoutMs)*time.Millisecond, func() {
 				u.m.postFrontendAction(func() {
 					u.m.timeoutFrontendForm(id)
 				})

@@ -19,6 +19,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 )
 
@@ -849,6 +850,8 @@ func (runtime *ModelRuntime) streamVirtual(ctx context.Context, model *ai.Model,
 	outer := ai.NewAssistantMessageEventStream()
 	ctx = outer.ObservationContext(ctx)
 	go func() {
+		defer crash.Recover()
+
 		thinking := ai.ThinkingOff
 		if options.Thinking != "" {
 			thinking = ai.ModelThinkingLevel(options.Thinking)

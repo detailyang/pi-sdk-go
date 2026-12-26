@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // EnvAPIKeyAuth is standard API-key auth: a stored credential key wins,
@@ -406,6 +408,8 @@ func oauthRefresh(provider OAuthProviderInterface) func(context.Context, Credent
 		}
 		done := make(chan oauthRefreshResult, 1)
 		go func() {
+			defer crash.Recover()
+
 			var refreshed OAuthCredentials
 			var err error
 			if refresher, ok := provider.(oauthContextRefresh); ok {

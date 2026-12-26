@@ -26,6 +26,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/ecmascript"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
@@ -484,6 +485,8 @@ func saveImages(items []ai.ToolResultMessageContent) ([]ai.ToolResultMessageCont
 		labels[image.Data] = entry
 		order = append(order, entry)
 		wg.Go(func() {
+			defer crash.Recover()
+
 			data := nodebase64.Decode(image.Data)
 			kind := image.MimeType + ", " + tools.FormatSize(len(data))
 			extension, known := imageExtensions[image.MimeType]

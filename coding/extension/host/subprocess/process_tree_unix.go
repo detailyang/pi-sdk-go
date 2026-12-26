@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type processTree struct {
@@ -18,7 +20,8 @@ type processTree struct {
 
 func startProcessTree(cmd *exec.Cmd) (*processTree, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
+	cmd.Cancel = func() (err error) {
+		defer crash.Catch(&err) // pig additive (D671): os/exec calls it on a goroutine of its own
 		if cmd.Process == nil {
 			return nil
 		}

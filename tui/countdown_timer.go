@@ -7,6 +7,8 @@ package tui
 import (
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // CountdownTimer counts down from a duration, calling OnTick each
@@ -37,7 +39,10 @@ func NewCountdownTimer(timeout time.Duration, dispatch func(func()), onTick func
 		stopCh:    make(chan struct{}),
 	}
 	onTick(ct.remaining)
-	go ct.run()
+	go func() { //portlint:allow golifetime run returns on ct.stopCh or when the countdown ends
+		defer crash.Recover()
+		ct.run()
+	}()
 	return ct
 }
 

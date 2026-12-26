@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/fspublish"
 	"github.com/Pi-in-Go/PiG/internal/procpolicy"
 )
@@ -93,6 +94,8 @@ func linkInWalkOrder(ctx context.Context, n int, link func(int) error) error {
 	var workers sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), n) {
 		workers.Go(func() {
+			defer crash.Recover()
+
 			for {
 				i := next.Add(1) - 1
 				if i >= int64(n) || i > firstFailed.Load() {

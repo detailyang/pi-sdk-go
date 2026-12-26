@@ -11,6 +11,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Reporter owns a build's status animation. Close joins its timer before returning.
@@ -47,7 +49,10 @@ func New(out io.Writer, verbose bool) *Reporter {
 	r := newReporter(out, verbose, tty, width, time.Now)
 	if tty {
 		r.stop, r.done = make(chan struct{}), make(chan struct{})
-		go r.animate()
+		go func() { //portlint:allow golifetime animate returns on r.stop and closes r.done, which the reporter's end waits for
+			defer crash.Recover()
+			r.animate()
+		}()
 	}
 	return r
 }

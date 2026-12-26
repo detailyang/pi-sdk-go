@@ -7,6 +7,8 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // pig additive (D20): one reader and one serialized writer serve all admissions on the physical transport.
@@ -175,12 +177,17 @@ func (m *cellSocket) serve(transport cellTransport, exited <-chan struct{}) {
 	done := make(chan struct{})
 	//portlint:allow golifetime the sole reader drains every accepted frame on process exit; closing the process socket ends both goroutines
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		m.end(m.read())
 		transport.close()
 	}()
 	//portlint:allow golifetime the reader closes done; process exit bounds a pending physical read
-	go transport.liveness(exited, done)
+	go func() {
+		defer crash.Recover()
+		transport.liveness(exited, done)
+	}()
 }
 
 var errMalformedCellFrame = errors.New("malformed JSON envelope")

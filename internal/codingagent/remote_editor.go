@@ -11,6 +11,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	sdkjson "github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -213,6 +214,8 @@ func (q *remoteEventQueue) post(m *InteractiveMode, fn func()) bool {
 	q.mu.Unlock()
 	if start {
 		go func() {
+			defer crash.Recover()
+
 			if !m.runOnMainOK(q.drain) {
 				q.mu.Lock()
 				q.events = nil

@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/profiling"
 )
 
@@ -76,7 +77,10 @@ func (s *FileModelsStore) readLatestFile(ctx context.Context) ([]storedModels, f
 		operationCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		reload = &modelsFileReload{cancel: cancel, done: make(chan struct{})}
 		state.reload = reload
-		go s.reloadFromStorage(operationCtx, state, reload)
+		go func() {
+			defer crash.Recover()
+			s.reloadFromStorage(operationCtx, state, reload)
+		}()
 	}
 	reload.readers++
 	state.mu.Unlock()
@@ -99,18 +103,20 @@ func (s *FileModelsStore) readLatestFile(ctx context.Context) ([]storedModels, f
 
 func (s *FileModelsStore) reloadFromStorage(ctx context.Context, state *modelsFileReadState, reload *modelsFileReload) {
 	defer reload.cancel()
-	reload.err = s.withLock(ctx, func(entries []storedModels) ([]storedModels, error) {
-		profiling.ModelsFileStats.Add(1)
-		revision, _ := fileRevisionOf(s.path)
-		state.mu.Lock()
-		state.data = entries
-		state.revision = revision
-		if state.reload == reload {
-			state.reload = nil
-		}
-		state.mu.Unlock()
-		reload.data, reload.revision = entries, revision
-		return nil, nil
+	reload.err = crash.Call(func() error {
+		return s.withLock(ctx, func(entries []storedModels) ([]storedModels, error) {
+			profiling.ModelsFileStats.Add(1)
+			revision, _ := fileRevisionOf(s.path)
+			state.mu.Lock()
+			state.data = entries
+			state.revision = revision
+			if state.reload == reload {
+				state.reload = nil
+			}
+			state.mu.Unlock()
+			reload.data, reload.revision = entries, revision
+			return nil, nil
+		})
 	})
 	state.mu.Lock()
 	if state.reload == reload {

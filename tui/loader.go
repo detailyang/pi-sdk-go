@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // loader.go: animated loader component.
@@ -160,6 +162,8 @@ func (l *Loader) restartAnimation() {
 	stop := make(chan struct{})
 	l.stopCh = stop
 	go func() {
+		defer crash.Recover()
+
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {

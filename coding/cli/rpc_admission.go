@@ -20,6 +20,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/invocation"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // rpcPromise puts each awaited continuation on the input executor, including awaits of already fulfilled operations. Worker completion never executes a continuation inside another admitted callback.
@@ -107,6 +108,8 @@ func (a *rpcAdmission) commandTurn() (settled, abandoned func()) {
 		idle := a.turn.Idle()
 		//portlint:allow asyncorder the goroutine ends the command's timer hold once the executor drained; it writes nothing the client sees, so no output order depends on it
 		go func() {
+			defer crash.Recover()
+
 			<-idle
 			finish()
 			a.shutdown.End()
@@ -123,6 +126,8 @@ func rpcAwaitWork[T any](a *rpcAdmission, slow bool, work func() (T, error)) *rp
 	settled, abandoned := a.commandTurn()
 	// The work ran outside the executor, so its result settles the promise from an event-loop task of its own, after the microtasks already queued (jsloop.Loop.Macrotask).
 	if !a.taskGroup().Go(func() {
+		defer crash.Recover()
+
 		value, err := work()
 		a.turn.Macrotask(func() { p.resolve(value, err); settled() })
 	}) {
@@ -152,6 +157,8 @@ func rpcAwaitInOrder[T any](a *rpcAdmission, previous <-chan struct{}, work func
 	}
 	settled, abandoned := a.commandTurn()
 	if !a.taskGroup().Go(func() {
+		defer crash.Recover()
+
 		value, err := work()
 		if early, ok := errors.AsType[rpcEarlyError](err); ok {
 			var zero T
@@ -189,6 +196,8 @@ func rpcAwaitHandler[T any](a *rpcAdmission, work func(context.Context) (T, erro
 	// The handler is a command in flight until its continuation was queued; the shutdown check runs as a macrotask, after that continuation.
 	a.shutdown.Begin()
 	if !a.tasks.Go(func() {
+		defer crash.Recover()
+
 		defer invocation.Acknowledge(ctx)
 		defer a.shutdown.End()
 		value, err := work(ctx)
@@ -413,7 +422,10 @@ func (r *rpcCommandRuns) releaseLocked(a *rpcAdmission) {
 		return
 	}
 	//portlint:allow asyncorder the held starts run in order on this one goroutine and each queues its start on the executor (extensionRunStage), which is the ordering point
-	go run() //portlint:allow golifetime each held start only queues work on the executor, so the goroutine ends once they are queued
+	go func() { //portlint:allow golifetime each held start only queues work on the executor, so the goroutine ends once they are queued
+		defer crash.Recover()
+		run()
+	}()
 }
 
 // whenNoneRuns runs fn at once if no command handler runs, and otherwise once none does.
@@ -667,7 +679,12 @@ func (a *rpcAdmission) startPreparedPrompt(id rpcRequestID, start *coding.RunSta
 				rpcAwaitWork(a, hasStartHandler, start).then(func(_ struct{}, _ error) {
 					// The prompt command is in flight until the run settles (rpc-mode.ts activeCommands).
 					a.shutdown.Begin()
-					a.runs.Go(func() { defer a.shutdown.End(); stackprime.Prime(); _, _ = run.Run() })
+					a.runs.Go(func() {
+						defer crash.Recover()
+						defer a.shutdown.End()
+						stackprime.Prime()
+						_, _ = run.Run()
+					})
 				})
 			})
 		})

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // consolePipe is the output pipe of a packed process that stays alive after one of its members failed to load. A runner writes the failed member's cause to stderr and then closes that member's socket, while the host reads the cause from the log the moment the socket closes. A copy through a pipe the exec package owns has no point at which the host knows the process's earlier writes have reached the log, so the host keeps the write end itself: flush writes a marker no extension can guess behind everything the process wrote, and returns once the copy reached it. Pipe writes are ordered, and a marker of at most PIPE_BUF bytes is written atomically, so everything the process wrote before the socket closed is in the sink when flush returns.
@@ -57,6 +59,8 @@ func newConsolePipe(sink io.Writer) (*consolePipe, error) {
 	}
 	//portlint:allow golifetime the copy ends when the process's write ends and the host's close (finish) end the pipe, and finish waits for it
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		c.forward()
 	}()
@@ -170,7 +174,10 @@ func (c *consolePipe) flush() {
 	// and no deadline interrupts it. The write runs off this call, outside c.mu, so the wait below is bounded by consoleFlushWait and finish is never held up behind it. finish closes the
 	// write end, which ends the write.
 	//portlint:allow golifetime the write ends when the pipe drains or finish closes the write end, and flush does not wait for it
-	go func() { _, _ = write.Write(c.marker(seq)) }()
+	go func() {
+		defer crash.Recover()
+		_, _ = write.Write(c.marker(seq))
+	}()
 	timer := time.NewTimer(consoleFlushWait)
 	defer timer.Stop()
 	select {
@@ -198,7 +205,11 @@ func (c *consolePipe) finish(grace time.Duration) {
 		// Closing a descriptor that a blocked marker write still uses waits for that write, so it runs beside the drain and the grace bounds both.
 		closed := make(chan struct{})
 		//portlint:allow golifetime the close returns once the pipe drains or the read end closes below
-		go func() { _ = c.write.Close(); close(closed) }()
+		go func() {
+			defer crash.Recover()
+			_ = c.write.Close()
+			close(closed)
+		}()
 		defer func() {
 			select {
 			case <-closed:

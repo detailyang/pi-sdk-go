@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // errScriptSettled fails a launch that resumes after its execution settled. The execution has its outcome, so the error is not seen.
@@ -71,8 +73,12 @@ type workerChannel struct {
 	once      sync.Once
 }
 
-//portlint:allow golifetime owned by stopped/exited: stop closes stopped and arms the halt guard, which bounds run; run closes exited on return
-func (w *workerChannel) start() { go w.run() }
+func (w *workerChannel) start() {
+	go func() { //portlint:allow golifetime owned by stopped/exited: stop closes stopped and arms the halt guard, which bounds run; run closes exited on return
+		defer crash.Recover()
+		w.run()
+	}()
+}
 
 // exit releases the worker's admission and reports its exit. It runs once: when run returns, or in launchWorker when the
 // worker is refused before run starts.

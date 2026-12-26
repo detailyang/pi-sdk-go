@@ -13,6 +13,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/configroot"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // The daily collection of the shared extension cache runs in the background, after a mode has taken over the
@@ -72,6 +73,8 @@ func startAutomaticExtensionCacheGC(ctx context.Context) {
 	extensionCacheGC.cancel, extensionCacheGC.done = cancel, done
 	configs, run := extensionCacheGC.configs, automaticCacheGCRun
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		defer cancel()
 		recordAutomaticCacheGCResult(runCtx, run(runCtx, configs))

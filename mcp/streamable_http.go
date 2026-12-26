@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonparse"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
@@ -464,6 +465,8 @@ func (t *StreamableHTTPTransport) SendWithHeaders(ctx context.Context, message J
 		return nil
 	case "text/event-stream":
 		t.wg.Go(func() {
+			defer crash.Recover()
+
 			t.consumeResponseStream(response.Body, *message.ID, ctx)
 		})
 		return nil
@@ -556,7 +559,7 @@ func (t *StreamableHTTPTransport) authorizedFetchWithAbort(method string, extra 
 	var cancelReq context.CancelFunc
 	if abortCtx != nil {
 		reqCtx, cancelReq = context.WithCancel(t.ctx)
-		stop := context.AfterFunc(abortCtx, cancelReq)
+		stop := crash.ContextAfterFunc(abortCtx, cancelReq)
 		defer stop()
 		// Note: we do NOT defer cancelReq() here because an SSE response body stays open after authorizedFetch returns.
 		// If the transport closes (t.ctx cancels) or abortCtx cancels, reqCtx cancels; on error paths we cancel explicitly.
@@ -585,8 +588,12 @@ func (t *StreamableHTTPTransport) authorizedFetchWithAbort(method string, extra 
 			return nil, err
 		}
 		if method == http.MethodGet {
+			scope := crash.Current() // pig additive (D671): the callback runs on a goroutine of a pooled connection
 			request = request.WithContext(httptrace.WithClientTrace(request.Context(), &httptrace.ClientTrace{
-				WroteRequest: func(httptrace.WroteRequestInfo) { t.signalGetStreamWritten() },
+				WroteRequest: func(httptrace.WroteRequestInfo) {
+					defer scope.Recover()
+					t.signalGetStreamWritten()
+				},
 			}))
 		}
 		request.Header = headers
@@ -800,6 +807,8 @@ func (t *StreamableHTTPTransport) startGetStream() {
 	t.getStreamWritten = func() { once.Do(func() { close(written) }) }
 	t.mu.Unlock()
 	go func() {
+		defer crash.Recover()
+
 		defer t.wg.Done()
 		defer t.signalGetStreamWritten()
 		t.runGetStream()

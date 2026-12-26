@@ -20,6 +20,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // builtinToolBinDir is the managed tools directory the built-in tools resolve rg and fd in and put on PATH (Pi's process-wide getBinDir()): <agentDir>/bin,
@@ -605,7 +606,7 @@ func (h *Host) handleBuiltinToolExecute(ctx context.Context, conn *Conn, call *C
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if signal := h.nested.signal(conn, args.ExecuteID); signal != nil {
-		stop := context.AfterFunc(signal, cancel)
+		stop := crash.ContextAfterFunc(signal, cancel)
 		defer stop()
 	}
 	// The extension's next call, including the cancel, applies after this call started.
@@ -717,7 +718,7 @@ func (h *Host) handleBuiltinToolLocalExec(ctx context.Context, conn *Conn, call 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if signal := h.nested.signal(conn, args.ExecuteID); signal != nil {
-		stop := context.AfterFunc(signal, cancel)
+		stop := crash.ContextAfterFunc(signal, cancel)
 		defer stop()
 	}
 	extension.CallInitiated(ctx)

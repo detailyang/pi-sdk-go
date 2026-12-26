@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Event describes work that has started, or a line emitted by its toolchain.
@@ -112,7 +114,8 @@ type toolLines struct {
 	emit    func(string)
 }
 
-func (w *toolLines) Write(p []byte) (int, error) {
+func (w *toolLines) Write(p []byte) (_ int, err error) {
+	defer crash.Catch(&err) // pig additive (D671): os/exec copies on a goroutine of its own
 	n := len(p)
 	for len(p) > 0 {
 		take := min(len(p), maxLine-len(w.pending))

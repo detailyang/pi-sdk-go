@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // ensureManagedTools awaits both installers before enabling input. Pi executes each ensureTool up to its first await in Promise.all argument order (fd, then rg): a present tool, or one offline mode does not download, reports its status and settles there, without reading input. Only downloads run concurrently, sharing the startup cancellation lifetime, while the owner goroutine gives terminal input to the startup editor and renders each status as it arrives.
@@ -25,6 +26,8 @@ func (m *InteractiveMode) ensureManagedTools(ctx context.Context, tm *tools.Tool
 	var wg sync.WaitGroup
 	for _, download := range downloads {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			download(downloadCtx, func(status tools.ToolStatus) {
 				select {
 				case statuses <- status:
@@ -34,6 +37,8 @@ func (m *InteractiveMode) ensureManagedTools(ctx context.Context, tm *tools.Tool
 		})
 	}
 	go func() {
+		defer crash.Recover()
+
 		wg.Wait()
 		close(statuses)
 	}()

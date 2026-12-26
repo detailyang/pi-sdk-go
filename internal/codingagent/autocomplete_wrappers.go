@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -135,6 +136,8 @@ func (m *InteractiveMode) setAutocompleteUncaught(provider tui.AutocompleteProvi
 	}
 	ctx := m.autocompleteContext()
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		if err := awaitAutocompleteRebuild(ctx, result); err != nil {
 			_ = m.postToMain(ctx, func() { m.reportAutocompleteError(err) })
 		}
@@ -263,6 +266,8 @@ func (m *InteractiveMode) holdAutocompleteInput(ctx context.Context) (context.Co
 			gate = make(chan struct{})
 			lifetime := m.autocompleteContext()
 			m.backgroundTasks.Go(func() {
+				defer crash.Recover()
+
 				defer close(gate)
 				for _, wait := range []<-chan struct{}{previous, released} {
 					select {
@@ -286,6 +291,8 @@ func (m *InteractiveMode) startAutocompleteWork(work tui.AutocompleteWork, resul
 	m.autocompletePending = done
 	ctx := m.autocompleteContext()
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		defer finish()
 		var err error
 		if previous != nil {
@@ -471,7 +478,7 @@ func (u *ExtUIContext) AddAutocompleteProviderWithLifetime(lifetime context.Cont
 		if lifetime == nil {
 			lifetime = ctx
 		}
-		stop := context.AfterFunc(lifetime, func() {
+		stop := crash.ContextAfterFunc(lifetime, func() {
 			u.m.remoteEditorEvents.post(u.m, func() {
 				before := len(u.m.autocompleteFactories)
 				u.m.pruneAutocompleteFactories()

@@ -5,6 +5,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // promptUserInput has two dispatch strategies, and they differ only in who runs
@@ -111,6 +112,8 @@ func (m *InteractiveMode) dispatchNextPreflight() {
 	// the worker must not read them.
 	run := m.inputHandlerDispatcher()
 	go func() {
+		defer crash.Recover()
+
 		text, images, handled, err := run(next.ctx, next.text, next.images, next.source, next.behavior)
 		// Everything the handlers produced is host state: expansion, queueing and
 		// the turn itself all belong to the owner loop. The result is posted there
@@ -223,6 +226,8 @@ func (m *InteractiveMode) runHeldPrompts() {
 			ctx = context.Background()
 		}
 		go func() {
+			defer crash.Recover()
+
 			if m.waitForIdle(ctx) != nil {
 				return
 			}

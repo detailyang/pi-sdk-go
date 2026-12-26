@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // terminalHandoff coordinates tui.stop()/tui.start()/tui.terminal.{stop,start,write}
@@ -87,6 +88,8 @@ func (h *terminalHandoff) handle(ctx context.Context, ui extension.UIContext, ow
 		h.resume, h.released = resume, released
 		h.owner.Store(owner)
 		go func() {
+			defer crash.Recover()
+
 			select {
 			case <-released:
 			case <-owner.Done():

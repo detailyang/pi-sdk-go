@@ -29,6 +29,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/piglogin"
 	"github.com/Pi-in-Go/PiG/coding/source"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -304,7 +305,7 @@ func (u *ExtUIContext) runDialog(
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if u.m.runCtx != nil {
-		stop := context.AfterFunc(u.m.runCtx, cancel)
+		stop := crash.ContextAfterFunc(u.m.runCtx, cancel)
 		defer stop()
 	}
 
@@ -353,7 +354,7 @@ func (u *ExtUIContext) runDialog(
 			countdown.start(countdown.timeout, func(second func()) {
 				_ = u.m.postToMain(ctx, second)
 			}, func() { u.m.requestRender() }, finish)
-			context.AfterFunc(ctx, countdown.dispose)
+			crash.ContextAfterFunc(ctx, countdown.dispose)
 		}
 		u.m.tuiInst.Render()
 	})
@@ -837,6 +838,8 @@ func (u *ExtUIContext) ShowRemoteOverlay(opts extension.RemoteOverlayOptions, ho
 	}
 	ended := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(ended)
 		defer overlay.retireInput(u.m)
 		if !u.serveRemoteInput(ctx, runOnOwner, overlay, host, focused) {

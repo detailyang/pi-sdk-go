@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 func (m *Models) Refresh(ctx context.Context, options ...ModelsRefreshOptions) ModelsRefreshResult {
@@ -51,7 +53,7 @@ func (m *Models) Refresh(ctx context.Context, options ...ModelsRefreshOptions) M
 		}
 		// The operation runs on the collection's operations, and the refresh settles when it returns or when its signal is cancelled (Pi's
 		// raceWithAbortSignal), whichever is first: the signal's AfterFunc settles a cancelled wait without a waiting goroutine.
-		job.stop = context.AfterFunc(signal, job.settleCancelled)
+		job.stop = crash.ContextAfterFunc(signal, job.settleCancelled)
 		if !m.goOwned(job.execute) {
 			// Drain began between this refresh's admission and its start; it has cancelled the signal, which settles the provider.
 			job.stop()

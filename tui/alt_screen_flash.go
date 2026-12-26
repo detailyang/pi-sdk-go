@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
 
@@ -41,7 +42,7 @@ type AltScreenFlashContainer struct {
 // NewAltScreenFlashContainer constructs a flash container that calls
 // requestRender whenever the visible set changes.
 func NewAltScreenFlashContainer(requestRender func()) *AltScreenFlashContainer {
-	return &AltScreenFlashContainer{requestRender: requestRender, afterFunc: func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }}
+	return &AltScreenFlashContainer{requestRender: requestRender, afterFunc: func(d time.Duration, f func()) func() bool { return crash.AfterFunc(d, f).Stop }}
 }
 
 // Flash shows message in reverse video for durationMs, then removes it. The

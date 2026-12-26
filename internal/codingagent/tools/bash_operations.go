@@ -21,6 +21,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/childwait"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
@@ -213,6 +214,8 @@ func (o *LocalShellOperations) Exec(ctx context.Context, command, cwd string, op
 	var input sync.WaitGroup
 	if stdinWrite != nil {
 		input.Go(func() {
+			defer crash.Recover()
+
 			// A write error means that the shell stopped reading.
 			_, _ = stdinWrite.WriteString(command)
 			_ = stdinWrite.Close()
@@ -240,6 +243,8 @@ func (o *LocalShellOperations) Exec(ctx context.Context, command, cwd string, op
 	stopWatch := make(chan struct{})
 	watchDone := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(watchDone)
 		select {
 		case <-ctx.Done():

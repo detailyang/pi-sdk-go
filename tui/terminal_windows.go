@@ -20,6 +20,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/term"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // resizePollInterval is how often the Windows resize watcher samples the
@@ -64,7 +66,7 @@ func newTerminalInputWaiter(ctx context.Context, file *os.File) (*terminalInputW
 		pipe:         fileType == windows.FILE_TYPE_PIPE,
 		callbackDone: make(chan struct{}),
 	}
-	w.stopCallback = context.AfterFunc(ctx, func() {
+	w.stopCallback = crash.ContextAfterFunc(ctx, func() {
 		_ = windows.SetEvent(cancelEvent)
 		w.abortPipeWait(0)
 		//portlint:allow doubleclose context.AfterFunc runs this function at most once, and only it closes callbackDone
@@ -116,7 +118,7 @@ func (w *terminalInputWaiter) readPipe(file *os.File, ms int) (data []byte, isPi
 	w.handle, w.blocking = handle, true
 	w.mu.Unlock()
 	if ms > 0 && !queued {
-		timer := time.AfterFunc(time.Duration(ms)*time.Millisecond, func() { w.abortPipeWait(id) })
+		timer := crash.AfterFunc(time.Duration(ms)*time.Millisecond, func() { w.abortPipeWait(id) })
 		defer timer.Stop()
 	}
 	buf := make([]byte, 256)
@@ -381,6 +383,8 @@ func (t *ProcessTerminal) CacheSizeUntilResize() (invalidate, stop func()) {
 func (t *ProcessTerminal) startResizeWatcher(ctx context.Context, onResize func()) func() {
 	refreshTerminalDimensions(true, os.Getpid(), nil)
 	go func() {
+		defer crash.Recover()
+
 		ticker := time.NewTicker(resizePollInterval)
 		defer ticker.Stop()
 		lastW, lastH := t.Columns(), t.Rows()

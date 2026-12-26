@@ -24,6 +24,7 @@ var chordHelpers = []string{
 	"extensions/sdk/json",
 	"internal/chord/chordjson",
 	"internal/chord/winpipe", // the Windows named-pipe listener of the plugins' Node subprocess and of a worker's channel and lock; it has code only on Windows
+	"internal/crash",         // keeps a panic of a goroutine from ending an embedding program (D671); stdlib-only
 	"internal/entered",       // the shared parked-goroutine check behind goEntered
 	"internal/goroutineid",
 	"internal/jsclock", // Date.now() and performance.now() with a replaceable source, read by the telemetry recorders

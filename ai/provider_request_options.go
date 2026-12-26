@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type providerRequestOptionsKey struct{}
@@ -42,7 +44,7 @@ func (t *providerRequestTransport) RoundTrip(request *http.Request) (*http.Respo
 		// Node's setTimeout keeps an explicit zero armed and schedules it after one millisecond.
 		delay = time.Millisecond
 	}
-	timer := time.AfterFunc(delay, func() { cancel(&providerRequestTimeoutError{}) })
+	timer := crash.AfterFunc(delay, func() { cancel(&providerRequestTimeoutError{}) })
 	response, err := t.base.RoundTrip(request.WithContext(ctx))
 	timer.Stop()
 	if err != nil {

@@ -5,6 +5,8 @@ package tui
 import (
 	"runtime"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // AuthURL is a sign-in URL with a click hint and a copy hint. Hosts call
@@ -72,6 +74,8 @@ func (a *AuthURL) Copy() <-chan struct{} {
 		return done
 	}
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		err := a.copyText(a.url)
 		t := ActiveTheme()

@@ -19,6 +19,7 @@ import (
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // nestedCalls tracks the executeTool calls of each connection from the moment the read loop queues them until they finish, so the extension's own signal can cancel one. An SDK sends executeTool under the calling tool's request and executeTool.cancel outside it, in another call lane, so the cancel can run before the call reaches its handler. The call is reserved when the read loop queues its frame, which precedes the cancel's frame, and the reservation carries the cancellation until the handler starts. A call is named by the connection that made it and its ExecuteID.
@@ -79,7 +80,7 @@ func (h *Host) execSignal(ctx context.Context, conn *Conn, call *CallPayload) (c
 		return ctx, func() {}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(signal, cancel)
+	stop := crash.ContextAfterFunc(signal, cancel)
 	return ctx, func() {
 		stop()
 		cancel()
@@ -502,7 +503,7 @@ func (h *Host) handleExecuteToolCall(ctx context.Context, conn *Conn, call *Call
 		runCtx = context.WithValue(extension.WithOwnSignal(runCtx), nestedCallerKey{}, nestedCaller{conn: conn, executeID: args.ExecuteID})
 	}
 	if signal := h.nested.signal(conn, args.ExecuteID); signal != nil {
-		stop := context.AfterFunc(signal, cancel)
+		stop := crash.ContextAfterFunc(signal, cancel)
 		defer stop()
 	}
 	// The extension's next call, including the cancel, applies after this call started.

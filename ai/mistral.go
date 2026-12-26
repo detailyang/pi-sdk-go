@@ -21,6 +21,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/jsjson"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonstringify"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
@@ -465,7 +466,7 @@ func (p *mistralProvider) Stream(ctx context.Context, transcript TranscriptConte
 	requestCtx, cancelRequest := context.WithCancelCause(ctx)
 	cancel := func() { cancelRequest(nil) }
 	headersTimedOut := fmt.Errorf("Mistral response headers timed out after %dms", timeoutMs)
-	headerTimer := time.AfterFunc(time.Duration(timeoutMs)*time.Millisecond, func() { cancelRequest(headersTimedOut) })
+	headerTimer := crash.AfterFunc(time.Duration(timeoutMs)*time.Millisecond, func() { cancelRequest(headersTimedOut) })
 	defer headerTimer.Stop()
 	streamOwnsRequest := false
 	finishRequest := cancel
@@ -534,7 +535,7 @@ func (p *mistralProvider) Stream(ctx context.Context, transcript TranscriptConte
 	// Custom fetch bodies need explicit cancellation even when they ignore the request context.
 	closeBody := sync.OnceFunc(func() { _ = resp.Body.Close() })
 	abortDone := make(chan struct{})
-	stopAbort := context.AfterFunc(requestCtx, func() {
+	stopAbort := crash.ContextAfterFunc(requestCtx, func() {
 		defer close(abortDone)
 		closeBody()
 	})
@@ -571,6 +572,8 @@ func (p *mistralProvider) Stream(ctx context.Context, transcript TranscriptConte
 	streamOwnsRequest = true
 	//portlint:allow asyncorder Pi's stream() starts a detached async IIFE and returns the stream (mistral-conversations.ts:134, :178); the stream owns this goroutine, which runs the body after the response headers as a turn of the stream's continuation executor (responseTurn below), the ordering point with the consumer; TestMistralDirectMatchesPiTickOrder holds each delivered event and the state the consumer sees there to Pi's
 	go func() {
+		defer crash.Recover()
+
 		defer finishRequest()
 		_ = builder.responseTurn(func() error {
 			p.streamResponse(requestCtx, resp.Body, responseBody, builder)

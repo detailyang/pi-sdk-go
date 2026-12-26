@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Ports pi-tui's scroll-view.ts: a single-child vertical scroll viewport with an
@@ -219,7 +221,7 @@ func (s *ScrollView) markScrollbarActivity() {
 		return
 	}
 	gen := s.scrollbarHideGen
-	s.scrollbarHideTimer = time.AfterFunc(time.Duration(s.scrollbarHideDelayMs)*time.Millisecond, func() {
+	s.scrollbarHideTimer = crash.AfterFunc(time.Duration(s.scrollbarHideDelayMs)*time.Millisecond, func() {
 		s.onHideTimer(gen)
 	})
 }

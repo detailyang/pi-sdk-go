@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -123,6 +124,8 @@ func (m *InteractiveMode) applyThinkingLevelFrom(resolve func() string, persist 
 	done := make(chan struct{})
 	m.thinkingTail = done
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		defer close(done)
 		if previous != nil {
 			select {

@@ -1,6 +1,10 @@
 package mcpext
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
+)
 
 // backgroundTasks counts work that outlives the call that started it. Unlike a [sync.WaitGroup], work may start
 // while another goroutine waits: a sign-in that begins during shutdown is waited for too.
@@ -36,6 +40,8 @@ func (b *backgroundTasks) Go(fn func()) {
 	exit := b.enter()
 	//portlint:allow golifetime the task is registered by enter and Wait drains it, which SessionShutdown calls
 	go func() {
+		defer crash.Recover()
+
 		defer exit()
 		fn()
 	}()

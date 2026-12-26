@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // terminationGrace is how long the interrupt flag has to stop a VM before the instance is halted. The flag stops
@@ -36,7 +38,7 @@ func (g *haltGuard) created(machine *vm) {
 // arm starts the grace period.
 func (g *haltGuard) arm() {
 	g.mu.Lock()
-	g.timer = time.AfterFunc(terminationGrace, func() {
+	g.timer = crash.AfterFunc(terminationGrace, func() {
 		if !g.vmExited.Load() {
 			hardStops.Add(1)
 			g.halting.Store(true)

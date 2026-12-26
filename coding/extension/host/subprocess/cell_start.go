@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/procpolicy"
 	"github.com/Pi-in-Go/PiG/internal/sortx"
 )
@@ -78,7 +79,7 @@ func (h *Host) stageCellsInOrder(ctx context.Context, cells []CellSpec, commit f
 	stageCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if h.recoveryContext != nil {
-		stop := context.AfterFunc(h.recoveryContext, cancel)
+		stop := crash.ContextAfterFunc(h.recoveryContext, cancel)
 		defer stop()
 	}
 	ctx = context.WithValue(stageCtx, runtimeParentKey{}, parent)
@@ -138,6 +139,8 @@ func (h *Host) stageCellsInOrder(ctx context.Context, cells []CellSpec, commit f
 			continue
 		}
 		stages.Go(func() {
+			defer crash.Recover()
+
 			outcome, err := h.stageCell(withStartTurn(ctx, cellUnits[i][0].turn), cell, nil)
 			for _, a := range cellUnits[i] {
 				if !a.sent {
@@ -147,12 +150,16 @@ func (h *Host) stageCellsInOrder(ctx context.Context, cells []CellSpec, commit f
 		})
 	}
 	stages.Go(func() {
+		defer crash.Recover()
+
 		for i, cell := range cells {
 			if cell.Strategy == CellStrategyPackedNode {
 				continue
 			}
 			slots <- struct{}{}
 			stages.Go(func() {
+				defer crash.Recover()
+
 				defer func() { <-slots }()
 				outcome, err := h.stageCell(withStartTurn(ctx, cellUnits[i][0].turn), cell, nil)
 				cellUnits[i][0].result <- cellStageResult{outcome: outcome, err: err}

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
+
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
@@ -437,7 +439,7 @@ func (s *Session) startExtensionTask(work func()) error {
 		return errors.New("coding: session is closed")
 	default:
 	}
-	s.runState.background.Go(work)
+	s.runState.background.Go(crash.Guard(work))
 	return nil
 }
 

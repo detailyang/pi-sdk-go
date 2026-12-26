@@ -25,6 +25,8 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 
 	"golang.org/x/term"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // ─── Print Mode ───────────────────────────────────────────────────────────────
@@ -334,10 +336,14 @@ func runPrintModeIn(ctx context.Context, rt *coding.Runtime, opts printModeOptio
 		exitProcess(128 + int(terminationExitSignal(sysSig)))
 	}
 	go func() {
+		defer crash.Recover()
+
 		select {
 		case sig := <-intCh:
 			// a repeated signal exits at once, without waiting for the disposal the first one started (print-mode.ts signalCount > 1), including a wait for a credential write. The watcher starts before anything that can wait on that disposal.
 			go func() {
+				defer crash.Recover()
+
 				select {
 				case again := <-intCh:
 					if againSig, againOK := again.(syscall.Signal); againOK {

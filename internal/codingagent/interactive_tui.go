@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -523,7 +524,7 @@ func (m *InteractiveMode) stopInteractiveTui() {
 	}
 	m.endTerminalStop(stopTx, m.exitEndsAtStop())
 	if m.frontendCloseErr != nil {
-		fmt.Fprintf(m.stderr(), "Closing native rendering failed: %v\n", m.frontendCloseErr)
+		_, _ = fmt.Fprintf(m.stderr(), "Closing native rendering failed: %v\n", m.frontendCloseErr)
 	}
 	// The fullscreen transcript view is owned here, not by the renderer's
 	// implicitScrollView, so its scrollbar-hide timer must be disposed by the
@@ -643,6 +644,8 @@ func (m *InteractiveMode) interruptShutdown() bool {
 func (m *InteractiveMode) shutdownExtensionsBriefly() {
 	done := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		m.shutdownFromSignal(false)
 		close(done)
 	}()

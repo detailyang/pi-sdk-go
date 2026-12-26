@@ -11,6 +11,7 @@ import (
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Cache warming wiring. Mirrors upstream sdk.ts (the CacheWarmer each
@@ -145,6 +146,8 @@ func (s *Session) installCacheWarmer(inner *icodingagent.Session, supplied Cache
 		previousID := s.warming.sessionID
 		previous.Close()
 		s.warming.retired.Go(func() {
+			defer crash.Recover()
+
 			previous.Wait()
 			s.cleanupRetiredSessionResources(previousID)
 		})
@@ -239,6 +242,8 @@ func (s *Session) emitEntryAppended(ctx context.Context, entry icodingagent.Usag
 	}
 	sent := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		s.emitOrderedEvent(agent.EntryAppendedEvent{Entry: raw})
 		close(sent)
 	}()

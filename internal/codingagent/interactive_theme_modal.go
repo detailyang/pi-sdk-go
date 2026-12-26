@@ -1,6 +1,9 @@
 package codingagent
 
-import "github.com/Pi-in-Go/PiG/tui"
+import (
+	"github.com/Pi-in-Go/PiG/internal/crash"
+	"github.com/Pi-in-Go/PiG/tui"
+)
 
 // modalContextDone is nil for component-only tests that do not run an interactive session.
 func (m *InteractiveMode) modalContextDone() <-chan struct{} {
@@ -58,7 +61,10 @@ func (m *InteractiveMode) consumeModalHostInputFor(focus tui.Component, data str
 // runModalOperation awaits owned storage work while the modal loop continues to service posted UI tasks and terminal render requests.
 func (m *InteractiveMode) runModalOperation(work func() error) error {
 	result := make(chan error, 1)
-	m.backgroundTasks.Go(func() { result <- work() })
+	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+		result <- work()
+	})
 	value, ok := waitModalValue(m, result, nil)
 	if !ok {
 		// Storage work already admitted by the selector must settle before its owner unwinds.

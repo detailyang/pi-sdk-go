@@ -13,6 +13,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // DefaultMaxChildSessionDepth bounds recursive child-session nesting (root=0, child=1, ...).
@@ -186,6 +187,8 @@ func (t *childSessionTable) reserve(h *Host, conn *Conn, id string) error {
 		owned = &connChildSessions{sessions: map[string]*childSessionEntry{}}
 		t.conns[conn] = owned
 		go func() {
+			defer crash.Recover()
+
 			<-conn.Done()
 			h.childSessions.closeConn(conn)
 		}()

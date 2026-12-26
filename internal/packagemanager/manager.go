@@ -18,6 +18,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/installresolver"
 	sourceref "github.com/Pi-in-Go/PiG/coding/source"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/noderealpath"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 	"github.com/Pi-in-Go/PiG/internal/resolvepath"
@@ -180,6 +181,8 @@ func GlobalNpmRootFor(sm *codingagent.SettingsManager) *GlobalNpmRoot {
 	entry := &GlobalNpmRoot{}
 	GlobalNpmRoots.entries[key] = entry
 	runtime.AddCleanup(sm, func(key weak.Pointer[codingagent.SettingsManager]) {
+		defer crash.Recover()
+
 		GlobalNpmRoots.mu.Lock()
 		delete(GlobalNpmRoots.entries, key)
 		GlobalNpmRoots.mu.Unlock()

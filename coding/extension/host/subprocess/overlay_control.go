@@ -9,6 +9,7 @@ import (
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type remoteOverlayController interface {
@@ -144,6 +145,8 @@ func (b *UIBridge) handleCustomShowOverlay(ctx context.Context, extName string, 
 		lost = owner.Done()
 	}
 	go func() {
+		defer crash.Recover()
+
 		select {
 		case <-ended:
 		case <-lost:

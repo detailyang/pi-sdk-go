@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type FauxDeferredConfig struct {
@@ -57,57 +59,60 @@ func (p *FauxProviderHandle) fetchDeferred(ctx context.Context, model *Model, ha
 	builder.partialCopy = (*AssistantMessage).ShallowCopy
 	builder.afterPush = p.afterPush
 	turn := builder.stream.executor.newTurn()
-	go turn.run(func(turn *continuationTurn) {
-		defer builder.produceUnder(turn)()
-		var hookErr error
-		if options.OnResponse != nil {
-			hookErr = options.OnResponse(ctx, ProviderResponse{Status: 200, Headers: map[string]string{}}, model)
-		}
-		suspendContinuation(turn)
-		if hookErr != nil {
-			builder.failFaux(StopReasonError, hookErr)
-			return
-		}
-		p.mu.Lock()
-		entry := p.deferredResponses[handle.ID]
-		if entry == nil || entry.handle.Provider != handle.Provider || entry.handle.ModelID != handle.ModelID || entry.handle.API != handle.API {
-			p.mu.Unlock()
-			builder.failFaux(StopReasonError, fmt.Errorf("Unknown faux deferred response: %s", handle.ID))
-			return
-		}
-		if entry.cancelled {
-			p.mu.Unlock()
-			builder.failFaux(StopReasonError, fmt.Errorf("Faux deferred response was cancelled: %s", handle.ID))
-			return
-		}
-		if entry.pendingFetches > 0 {
-			entry.pendingFetches--
-			pending := FauxResponse{Content: []FauxContentBlock{}, StopReason: string(StopReasonDeferred), Deferred: cloneDeferredHandle(&entry.handle), usage: &Usage{}}
-			p.mu.Unlock()
-			p.streamWithDeltas(turn, ctx, builder, pending)
-			return
-		}
-		final := entry.final
-		submissionOptions := entry.options
-		submissionOptions.Deferred = nil
-		submissionOptions.OnResponse = nil
-		submissionOptions.Signal = nil
-		p.mu.Unlock()
-		if final == nil {
-			// The await sits in a try/catch that stores an error message as the final response.
-			response, err := p.resolveResponse(turn, entry.step, entry.context, submissionOptions, entry.model)
-			if err != nil {
-				response = FauxResponse{Content: []FauxContentBlock{}, StopReason: string(StopReasonError), ErrorMessage: err.Error(), usage: &Usage{}}
+	go func() {
+		defer crash.Recover()
+		turn.run(func(turn *continuationTurn) {
+			defer builder.produceUnder(turn)()
+			var hookErr error
+			if options.OnResponse != nil {
+				hookErr = options.OnResponse(ctx, ProviderResponse{Status: 200, Headers: map[string]string{}}, model)
+			}
+			suspendContinuation(turn)
+			if hookErr != nil {
+				builder.failFaux(StopReasonError, hookErr)
+				return
 			}
 			p.mu.Lock()
-			entry.final = &response
-			final = entry.final
+			entry := p.deferredResponses[handle.ID]
+			if entry == nil || entry.handle.Provider != handle.Provider || entry.handle.ModelID != handle.ModelID || entry.handle.API != handle.API {
+				p.mu.Unlock()
+				builder.failFaux(StopReasonError, fmt.Errorf("Unknown faux deferred response: %s", handle.ID))
+				return
+			}
+			if entry.cancelled {
+				p.mu.Unlock()
+				builder.failFaux(StopReasonError, fmt.Errorf("Faux deferred response was cancelled: %s", handle.ID))
+				return
+			}
+			if entry.pendingFetches > 0 {
+				entry.pendingFetches--
+				pending := FauxResponse{Content: []FauxContentBlock{}, StopReason: string(StopReasonDeferred), Deferred: cloneDeferredHandle(&entry.handle), usage: &Usage{}}
+				p.mu.Unlock()
+				p.streamWithDeltas(turn, ctx, builder, pending)
+				return
+			}
+			final := entry.final
+			submissionOptions := entry.options
+			submissionOptions.Deferred = nil
+			submissionOptions.OnResponse = nil
+			submissionOptions.Signal = nil
 			p.mu.Unlock()
-		}
-		// The resolved message carries the submitting model (cloneMessage(resolved, api, provider, entry.model.id)).
-		builder.partial.Model = entry.model.ID
-		p.streamWithDeltas(turn, ctx, builder, *final)
-	})
+			if final == nil {
+				// The await sits in a try/catch that stores an error message as the final response.
+				response, err := p.resolveResponse(turn, entry.step, entry.context, submissionOptions, entry.model)
+				if err != nil {
+					response = FauxResponse{Content: []FauxContentBlock{}, StopReason: string(StopReasonError), ErrorMessage: err.Error(), usage: &Usage{}}
+				}
+				p.mu.Lock()
+				entry.final = &response
+				final = entry.final
+				p.mu.Unlock()
+			}
+			// The resolved message carries the submitting model (cloneMessage(resolved, api, provider, entry.model.id)).
+			builder.partial.Model = entry.model.ID
+			p.streamWithDeltas(turn, ctx, builder, *final)
+		})
+	}()
 	return builder.stream, nil
 }
 

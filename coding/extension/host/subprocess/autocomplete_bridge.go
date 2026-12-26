@@ -11,6 +11,7 @@ import (
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -98,7 +99,7 @@ func (b *UIBridge) handleAutocompleteInvoke(ctx context.Context, owner *Conn, pa
 		if query != nil {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithCancel(ctx)
-			stop := context.AfterFunc(query.ctx, cancel)
+			stop := crash.ContextAfterFunc(query.ctx, cancel)
 			if query.ctx.Err() != nil {
 				cancel()
 			}
@@ -170,7 +171,7 @@ func (b *UIBridge) handleAddAutocompleteProvider(ctx context.Context, name strin
 			return nil, errors.New("autocomplete factory returned no provider")
 		}
 		lease := &autocompleteRemoteLease{owner: owner, id: desc.ID}
-		runtime.AddCleanup(lease, releaseRemoteAutocomplete, autocompleteOrigin{owner: owner, id: desc.ID})
+		runtime.AddCleanup(lease, crash.Cleanup(releaseRemoteAutocomplete), autocompleteOrigin{owner: owner, id: desc.ID})
 		provider := &extension.AutocompleteProvider{TriggerCharacters: desc.TriggerCharacters}
 		provider.GetSuggestions = func(ctx context.Context, lines []string, line, col int, force bool) (*extension.AutocompleteSuggestions, error) {
 			var result *extension.AutocompleteSuggestions

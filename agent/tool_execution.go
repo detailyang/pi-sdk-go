@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/stackprime"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
 	"github.com/Pi-in-Go/PiG/internal/procpolicy"
@@ -190,6 +191,8 @@ func (r *loopRun) executeToolCallsParallel(ctx context.Context, assistant *Assis
 			// Pi awaits Promise.all over every prepared call, so all calls run at
 			// once. A CPU-count cap would serialize I/O-bound tools on small machines.
 			wg.Go(func() {
+				defer crash.Recover()
+
 				defer slot.Close()
 				stackprime.Prime()
 				if window := ToolStartWindowFromContext(callCtx, outcome.prepared.call.id); window != nil {

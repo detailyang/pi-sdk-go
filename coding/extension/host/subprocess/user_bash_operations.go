@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // remoteBashOperations is the extension.BashOperations a subprocess extension's user_bash handler returned: Pi's runner holds the extension's own object (runner.ts isUserBashEventResult), which here lives in the extension process and runs through RequestUserBashExec.
@@ -35,7 +36,10 @@ func userBashOperationsResult(conn *Conn, reply json.RawMessage) (*extension.Use
 		return nil, false
 	}
 	// The consumer runs one command through the object and then drops it; the extension's table entry follows the object.
-	runtime.AddCleanup(operations, func(handle string) { releaseBashOperations(conn, handle) }, operations.handle)
+	runtime.AddCleanup(operations, func(handle string) {
+		defer crash.Recover()
+		releaseBashOperations(conn, handle)
+	}, operations.handle)
 	return &extension.UserBashEventResult{Operations: operations}, true
 }
 

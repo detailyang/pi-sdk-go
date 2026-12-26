@@ -16,6 +16,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeerrno"
 	"github.com/Pi-in-Go/PiG/tui"
@@ -478,6 +479,8 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 			// CompactionStart/End events drive the TUI state machine.
 			sessHandle := m.opts.SessionHandle
 			go func() {
+				defer crash.Recover()
+
 				// The compaction events report both the result and a rejection such as "Nothing to compact".
 				_, _ = sessHandle.Compact(ctx, customInstructions)
 			}()
@@ -897,7 +900,7 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 						return err
 					}
 					m.reloadIssues = append(m.reloadIssues, "[extension] SDK staging failed: "+err.Error())
-					fmt.Fprintf(m.stderr(), "extension SDK staging: %v\n", err)
+					_, _ = fmt.Fprintf(m.stderr(), "extension SDK staging: %v\n", err)
 				}
 			}
 			resetLogin := m.opts.SubprocessHost == nil
@@ -934,7 +937,7 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 					m.extensionConflicts = DetectExtensionConflicts(orderedExts)
 					for _, err := range m.replaceExtensionRunner(reloadedExts) {
 						m.reloadIssues = append(m.reloadIssues, "[tool] "+err.Error())
-						fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
+						_, _ = fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
 					}
 				}
 			} else {
@@ -943,12 +946,12 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 					m.extensionConflicts = DetectExtensionConflicts(m.opts.BuiltinExtensions)
 					for _, err := range m.replaceExtensionRunner(nil) {
 						m.reloadIssues = append(m.reloadIssues, "[tool] "+err.Error())
-						fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
+						_, _ = fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
 					}
 				} else {
 					for _, err := range m.refreshToolsAfterReload() {
 						m.reloadIssues = append(m.reloadIssues, "[tool] "+err.Error())
-						fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
+						_, _ = fmt.Fprintf(m.stderr(), "tool reload: %v\n", err)
 					}
 				}
 			}

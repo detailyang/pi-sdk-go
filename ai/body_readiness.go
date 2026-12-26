@@ -9,6 +9,7 @@ import (
 	"net"
 	"sync"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/goroutineid"
 )
 
@@ -82,7 +83,10 @@ func newObservedBodyReadiness(body *observedResponseBody) *observedBodyReadiness
 	readiness := &observedBodyReadiness{body: body, waits: make(chan func(bodyReadSignal), 1), joined: make(chan struct{})}
 	readiness.next, readiness.stop = pull(readiness.reads)
 	//portlint:allow golifetime waitBody ends when Close closes waits, and Close waits on joined
-	go readiness.waitBody()
+	go func() {
+		defer crash.Recover()
+		readiness.waitBody()
+	}()
 	return readiness
 }
 
@@ -164,6 +168,8 @@ func newOpaqueBodyReadiness(body io.ReadCloser) *opaqueBodyReadiness {
 
 func (readiness *opaqueBodyReadiness) begin(deliver func(bodyReadSignal)) (bodyReadSignal, bool) {
 	readiness.readers.Go(func() {
+		defer crash.Recover()
+
 		data, err := readiness.buffer.read(readiness.body)
 		deliver(bodyReadSignal{data: data, err: err})
 	})

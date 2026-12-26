@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 )
@@ -126,6 +127,8 @@ func refreshBeforeSignIn(ctx context.Context, options McpSignInOptions) (OAuthFl
 	}
 	done := make(chan outcome, 1)
 	go func() {
+		defer crash.Recover()
+
 		var result OAuthFlowResult
 		// The lock wait is not tied to ctx: it ends when the lock is taken (or fails) and releases it at once for a sign-in that was cancelled.
 		err := options.Store.WithRefreshLock(context.WithoutCancel(ctx), func(lockCtx context.Context) error {

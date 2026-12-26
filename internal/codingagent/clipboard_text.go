@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
 
@@ -87,6 +88,8 @@ func (m *InteractiveMode) readClipboardTextAsync(apply func(string)) {
 	}
 	ctx, reads := m.clipboardCtx, m.clipboardReads
 	reads.Go(func() {
+		defer crash.Recover()
+
 		text := readClipboardText(ctx)
 		if text == "" || ctx.Err() != nil {
 			return

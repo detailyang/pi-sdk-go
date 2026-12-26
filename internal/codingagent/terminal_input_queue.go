@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -243,6 +244,8 @@ func (p *terminalInputPass) await(l terminalInputListener) {
 	data := p.data
 	p.ticket.await()
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		result := l.remote(ctx, data)
 		m.runOnMain(ctx, func() {
 			p.ticket.resume()

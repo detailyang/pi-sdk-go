@@ -11,6 +11,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // rpcShutdown is rpc-mode.ts shutdown(). Stdin end, an extension's
@@ -206,6 +207,8 @@ func watchRepeatedTermination(repeat func(syscall.Signal)) *repeatedTermination 
 	w := &repeatedTermination{received: make(chan os.Signal, 8), stop: make(chan struct{}), done: make(chan struct{})}
 	signal.Notify(w.received, terminationSignals()...)
 	go func() {
+		defer crash.Recover()
+
 		defer close(w.done)
 		first := true
 		for {

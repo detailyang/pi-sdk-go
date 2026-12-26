@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
@@ -114,7 +115,7 @@ func (p *openAIResponsesProvider) doCodexHeaders(request *http.Request, timeout 
 	timeoutErr := fmt.Errorf("Codex SSE response headers timed out after %dms", timeoutMs)
 	var timer *time.Timer
 	if timeoutMs > 0 {
-		timer = time.AfterFunc(time.Duration(timeoutMs)*time.Millisecond, func() { cancel(timeoutErr) })
+		timer = crash.AfterFunc(time.Duration(timeoutMs)*time.Millisecond, func() { cancel(timeoutErr) })
 	}
 	response, err := providerHTTPClient(p.client, options.Fetch).Do(request.WithContext(ctx))
 	if timer != nil {

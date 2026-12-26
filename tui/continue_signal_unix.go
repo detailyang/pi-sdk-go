@@ -7,6 +7,8 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type continueHandlerRegistration struct {
@@ -114,6 +116,8 @@ func updateContinueListener() <-chan struct{} {
 	continueSignal.listening, continueSignal.done, continueSignal.exited = signals, done, exited
 	signal.Notify(signals, syscall.SIGCONT)
 	go func() {
+		defer crash.Recover()
+
 		defer close(exited)
 		for {
 			select {

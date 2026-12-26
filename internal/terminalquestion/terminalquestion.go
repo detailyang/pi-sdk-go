@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // ErrInterrupted is the AbortError of a question the user ended with Ctrl+C or end of input.
@@ -56,7 +58,10 @@ func (r *Reader) Question(ctx context.Context, message string, output io.Writer,
 	if r.pending == nil {
 		pending := make(chan answer, 1)
 		r.pending = pending
-		go func() { pending <- r.readLine() }()
+		go func() {
+			defer crash.Recover()
+			pending <- r.readLine()
+		}()
 	}
 	pending := r.pending
 	r.mu.Unlock()

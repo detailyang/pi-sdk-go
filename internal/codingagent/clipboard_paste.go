@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
@@ -72,6 +73,8 @@ func (m *InteractiveMode) handleClipboardImagePaste() {
 		})
 	}
 	reads.Go(func() {
+		defer crash.Recover()
+
 		filePaths, err := readClipboardFilePaths(ctx)
 		if err != nil {
 			fail(err)

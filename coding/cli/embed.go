@@ -8,16 +8,17 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
 	"github.com/Pi-in-Go/PiG/internal/configroot"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -34,11 +35,20 @@ type EmbedProcess struct {
 	AgentDir string
 	// Terminal describes the terminals of the sessions in place of the process environment: TERM, COLORTERM and the like.
 	Terminal map[string]string
-	// Uncaught takes a panic of a background goroutine that nothing awaits. Pi ends its process there; without Uncaught so does the program.
+	// Uncaught takes a panic of a goroutine that belongs to no running session. Pi ends its process there; without Uncaught so does the program, except
+	// for a goroutine that an ended session left behind.
 	Uncaught func(value any, stack []byte)
 }
 
 var embedOnce sync.Once
+
+// SessionCrash is the error of a session that a panic ended. Its transcript holds what was written before the panic, and a new run of the same
+// session goes on from there.
+type SessionCrash = crash.Error
+
+// embedCrashGrace bounds how long a session that panicked may take to clean up. What it left locked can make that hang, and a goroutine cannot be
+// killed, so the rest is abandoned: it can no longer write to the transcript, and its child processes are killed.
+const embedCrashGrace = 5 * time.Second // pig additive (D671): Pi ends with its process, so it has no such wait.
 
 // SetupEmbedding applies the process-wide choices. Only the first call has an effect; it comes before the first session.
 func SetupEmbedding(process EmbedProcess) {
@@ -56,7 +66,7 @@ func SetupEmbedding(process EmbedProcess) {
 			tui.SetTerminalEnvironment(process.Terminal)
 		}
 		if process.Uncaught != nil {
-			codingagent.SetUncaughtGoroutineHandler(process.Uncaught)
+			crash.SetHandler(func(e *crash.Error) { process.Uncaught(e.Value, e.Stack) })
 		}
 		enableViews()
 		prepareDocsBundle()
@@ -77,6 +87,10 @@ type EmbeddedSession struct {
 	Out io.Writer
 	// Stderr takes diagnostics; nil discards them.
 	Stderr io.Writer
+	// Crashed, if set, is called when a panic ends the session, before its work is cancelled. From then on RunEmbeddedRPC writes nothing to Out, as a
+	// process that crashed would not, but Extensions still see the cancelled work settle as aborted. It must return at once: the goroutine that
+	// panicked calls it and may hold a lock of the session.
+	Crashed func(error)
 	// Extensions are the program's own extensions.
 	Extensions []extension.InlineExtension
 	// TTY is the terminal of RunEmbeddedTerminal: the program's side of a pseudo-terminal, which the caller closes afterwards.
@@ -86,11 +100,13 @@ type EmbeddedSession struct {
 }
 
 // RunEmbeddedRPC serves one `--mode rpc` session until its input ends or ctx is cancelled. It never exits the process, installs no signal handler
-// and does not touch the process's standard streams or environment. The shells the session started are gone when it returns. A panic on the session's
-// own goroutine is returned as an error.
-func RunEmbeddedRPC(ctx context.Context, options EmbeddedSession) (err error) {
-	ctx, session, end := beginEmbedded(ctx, &options)
-	defer end(&err)
+// and does not touch the process's standard streams or environment. The processes the session started are gone when it returns. A panic on any
+// goroutine of the session ends it and is returned as a [SessionCrash].
+func RunEmbeddedRPC(ctx context.Context, options EmbeddedSession) error {
+	return runEmbedded(ctx, options, serveEmbeddedRPC)
+}
+
+func serveEmbeddedRPC(ctx context.Context, session *sessionenv.Session, options EmbeddedSession) error {
 	run, err := startEmbedded(ctx, session, options, appModeRPC)
 	if err != nil {
 		return err
@@ -111,14 +127,18 @@ func RunEmbeddedRPC(ctx context.Context, options EmbeddedSession) (err error) {
 
 // RunEmbeddedTerminal runs one interactive session on options.TTY until its user quits, its terminal goes away or ctx is cancelled, which ends it as
 // SIGTERM ends `pig`. What RunEmbeddedRPC promises about the process holds here too.
-func RunEmbeddedTerminal(ctx context.Context, options EmbeddedSession) (err error) {
+func RunEmbeddedTerminal(ctx context.Context, options EmbeddedSession) error {
 	outer := ctx
 	// The end of ctx reaches the extensions before their context ends, so the session's own context is not derived from its cancellation.
-	ctx, session, end := beginEmbedded(context.WithoutCancel(ctx), &options)
-	defer end(&err)
+	return runEmbedded(context.WithoutCancel(ctx), options, func(ctx context.Context, session *sessionenv.Session, options EmbeddedSession) error {
+		return serveEmbeddedTerminal(ctx, outer, session, options)
+	})
+}
+
+func serveEmbeddedTerminal(ctx, outer context.Context, session *sessionenv.Session, options EmbeddedSession) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stopStarting := context.AfterFunc(outer, cancel)
+	stopStarting := crash.ContextAfterFunc(outer, cancel)
 	defer stopStarting()
 
 	started, err := startEmbedded(ctx, session, options, appModeInteractive)
@@ -139,7 +159,7 @@ func RunEmbeddedTerminal(ctx context.Context, options EmbeddedSession) (err erro
 	}
 	defer run.close()
 	if stopStarting() {
-		stopRunning := context.AfterFunc(outer, func() {
+		stopRunning := crash.ContextAfterFunc(outer, func() {
 			tools.KillSessionDetachedChildren(session)
 			run.mode.ShutdownFromSignal()
 			//portlint:allow ctxbackground Pi's signal shutdown awaits dispose() with no signal (interactive-mode.ts shutdown)
@@ -151,26 +171,69 @@ func RunEmbeddedTerminal(ctx context.Context, options EmbeddedSession) (err erro
 	return run.mode.Run(ctx)
 }
 
-// beginEmbedded returns the context of one embedded session and what ends it, which also turns a panic into the session's error.
-func beginEmbedded(ctx context.Context, options *EmbeddedSession) (context.Context, *sessionenv.Session, func(*error)) {
+// runEmbedded runs one session in a crash scope of its own and returns when it has ended.
+func runEmbedded(ctx context.Context, options EmbeddedSession, serve func(context.Context, *sessionenv.Session, EmbeddedSession) error) error {
 	if options.Stderr == nil {
 		options.Stderr = io.Discard
 	}
+	session := embeddedEnvironment(options)
+	ctx, cancel := context.WithCancel(sessionenv.With(ctx, session))
+	defer cancel()
+	scope := crash.NewScope(func(e *crash.Error) {
+		defer cancel()
+		if options.Crashed != nil {
+			options.Crashed(e)
+		}
+	})
+	options.Out = &crashedOutput{w: options.Out, scope: scope}
+	done := make(chan error, 1)
+	go scope.Do(func() { //portlint:allow golifetime runEmbedded waits for it, and gives up only on a session that panicked
+		var err error
+		defer func() { done <- err }()
+		defer crash.Recover()
+		err = serve(ctx, session, options)
+	})
+	var err error
+	select {
+	case err = <-done:
+	case <-scope.Crashed():
+		grace := time.NewTimer(embedCrashGrace)
+		defer grace.Stop()
+		select {
+		case <-done:
+		case <-grace.C:
+		}
+	}
+	scope.End()
+	tools.KillSessionDetachedChildren(session)
+	if crashed := scope.Err(); crashed != nil {
+		return fmt.Errorf("agent session crashed: %w", crashed)
+	}
+	return err
+}
+
+// crashedOutput drops what a session writes after it crashed: its cancelled run would read as aborted by the user.
+type crashedOutput struct {
+	w     io.Writer
+	scope *crash.Scope
+}
+
+func (o *crashedOutput) Write(p []byte) (int, error) {
+	if o.scope.Err() != nil {
+		return len(p), nil
+	}
+	return o.w.Write(p)
+}
+
+// embeddedEnvironment is the environment of the session, with exportOfflineMode applied to it.
+func embeddedEnvironment(options EmbeddedSession) *sessionenv.Session {
 	session := sessionenv.New(options.Env)
-	// exportOfflineMode for the session's environment.
 	offline, _ := session.Lookup("PI_OFFLINE")
 	alias, _ := session.Lookup("PIG_OFFLINE")
 	if parseArgs(options.Args).Offline || truthyEnvFlag(offline) || truthyEnvFlag(strings.TrimSpace(alias)) {
 		session = sessionenv.New(append(session.Environ(), "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"))
 	}
-	ctx, cancel := context.WithCancel(sessionenv.With(ctx, session))
-	return ctx, session, func(err *error) {
-		if value := recover(); value != nil {
-			*err = fmt.Errorf("agent session panicked: %v\n%s", value, debug.Stack())
-		}
-		tools.KillSessionDetachedChildren(session)
-		cancel()
-	}
+	return session
 }
 
 // embeddedStart is a session built and ready for its mode.
@@ -319,4 +382,10 @@ func configureEmbeddedHTTP(settings *codingagent.SettingsManager) error {
 		maxRetries = *retry.MaxRetries
 	}
 	return ai.ConfigureProviderRetry(maxRetries, retry.MaxRetryDelayMs)
+}
+
+// InjectSessionFault makes the engine's own goroutines that pick accepts panic as they end, until the returned call, so that an embedding program can
+// test what a crashed session does to it. pick gets the function that started the goroutine, such as "ai.LazyStream.func1.1". It panics outside a test.
+func InjectSessionFault(pick func(site string) bool) (restore func()) {
+	return crash.SetFault(func(site string) bool { return crash.Current() != nil && pick(site) })
 }

@@ -4,6 +4,8 @@ import (
 	"io"
 	"os"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // sessionSnapshot is a Session's private copy of its session file: the records of entries that are not resident are read back from it, so
@@ -105,6 +107,8 @@ const snapshotCopyBuffers = 4
 func startSnapshotCopy(snapshot *sessionSnapshot) *snapshotCopier {
 	c := &snapshotCopier{snapshot: snapshot, chunks: make(chan snapshotCopyOp, snapshotCopyBuffers), free: make(chan []byte, snapshotCopyBuffers), done: make(chan error, 1)}
 	go func() {
+		defer crash.Recover()
+
 		var err error
 		for op := range c.chunks {
 			if op.flush != nil {

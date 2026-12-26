@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // runSignalNotify is the notify that tells a runtime the state of the active run's signal, which the runtime exposes as ctx.signal.
@@ -49,7 +51,7 @@ func (r *runSignals) frame(h *Host, held runSignalFrame) (heldAborted bool, fram
 		if signal != nil {
 			r.id++
 			// Bind the callback once per new run, not once per member sync.
-			r.stop = context.AfterFunc(signal, h.syncRunSignals)
+			r.stop = crash.ContextAfterFunc(signal, h.syncRunSignals)
 		}
 	}
 	if held.Active && !held.Aborted {
@@ -149,7 +151,10 @@ func (h *Host) syncRunSignals() {
 	h.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, conn := range conns {
-		wg.Go(func() { _ = h.syncRunSignal(conn) })
+		wg.Go(func() {
+			defer crash.Recover()
+			_ = h.syncRunSignal(conn)
+		})
 	}
 	wg.Wait()
 }

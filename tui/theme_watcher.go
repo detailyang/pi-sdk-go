@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // windowsOverflowMessage is the error fsnotify v1.5.4 sends on Windows when ReadDirectoryChangesW overflows. That backend has no sentinel for it, sends a nameless event just before it, and re-arms the watch afterwards.
@@ -64,15 +66,18 @@ func StartThemeWatcher(ctx context.Context, directory string, dispatch func(cont
 	if old != nil {
 		old.Close()
 	}
-	go w.run()
+	go func() { //portlint:allow golifetime run returns when the watcher is closed, and closes w.done
+		defer crash.Recover()
+		w.run()
+	}()
 	themeMutationMu.Lock()
+	defer themeMutationMu.Unlock()
 	name := ActiveTheme().Name
 	if selected := selectedThemeName.Load(); selected != nil {
 		name = *selected
 	}
 	selectedThemeName.Store(&name)
 	w.selectTheme(name)
-	themeMutationMu.Unlock()
 	return w
 }
 

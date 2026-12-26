@@ -24,6 +24,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 const (
@@ -144,6 +146,8 @@ func (w *watcher) start(percent int) {
 	quit := make(chan struct{})
 	w.quit = quit
 	w.running.Go(func() {
+		defer crash.Recover()
+
 		if w.policy.watchLiveHeap(quit, &w.fellBack, percent) == endedIdle {
 			w.resumeAtNextCollection()
 		}
@@ -158,6 +162,8 @@ type sentinel struct{ _ *int }
 // run is idle the GC percent is DefaultPercent, so a late restart costs the policy's benefit, never memory.
 func (w *watcher) resumeAtNextCollection() {
 	runtime.AddCleanup(new(sentinel), func(w *watcher) {
+		defer crash.Recover()
+
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if w.stopped {

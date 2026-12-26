@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
 
@@ -226,7 +227,7 @@ func newTuiAltScreen(out io.Writer, showHardwareCursor bool, options TuiAltScree
 		showHardwareCursor: showHardwareCursor,
 		now:                time.Now,
 		afterFunc: func(d time.Duration, fn func()) stoppableTimer {
-			return time.AfterFunc(d, fn)
+			return crash.AfterFunc(d, fn)
 		},
 		uploadedKittyImages: map[int]cachedKittyImage{},
 		wheelScroll:         NewWheelScrollAccelerator(options.WheelScrollLines),

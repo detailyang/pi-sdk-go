@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Ports packages/mcp/src/transports/pipe.ts (Pi c158fa2ee).
@@ -119,6 +121,7 @@ func (t *PipeTransport) Start() error {
 	t.mu.Unlock()
 	//portlint:allow golifetime the goroutine ends when the program exits, which Close forces by closing stdin and then killing the program after CloseTimeoutMs
 	go func() { //portlint:allow asyncorder the exit watcher is the one place Pi awaits `exited` (pipe.ts start): it reports the exit once, and Close joins it through the same Exited call
+		defer crash.Recover()
 		_, failure := pipe.Exited()
 		t.exit(failure)
 	}()
@@ -181,6 +184,8 @@ func (t *PipeTransport) Close() error {
 	}
 	exited := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		_, _ = pipe.Exited()
 		close(exited)
 	}()

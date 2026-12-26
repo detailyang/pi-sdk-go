@@ -5,6 +5,8 @@ import (
 	"context"
 	"slices"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // SessionsLoader is session-selector.ts:649 SessionsLoader: the awaited Promise is the blocking call, the AbortSignal is ctx, and onProgress receives partial listings.
@@ -81,6 +83,8 @@ func (load *sessionLoad) run(fn func(context.Context) ([]SessionInfo, error)) <-
 	// A Promise retains one result even when its observer has been cancelled.
 	result := make(chan sessionLoadResult, 1)
 	load.owner.work.jobs.Go(func() {
+		defer crash.Recover()
+
 		sessions, err := fn(load.ctx)
 		result <- sessionLoadResult{sessions, err}
 		// The signal coalesces wakeups, not results; each Promise result remains buffered until the owner consumes it.

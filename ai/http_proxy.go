@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"unicode"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/tlsdistrust"
 )
@@ -191,11 +192,12 @@ func proxyOriginTransport(direct *http.Transport, raw string) (*http.Transport, 
 	}
 	transport := direct.Clone()
 	dial := direct.DialContext
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+	transport.DialContext = func(ctx context.Context, network, address string) (_ net.Conn, err error) {
+		defer crash.Catch(&err) // pig additive (D671): net/http dials on a goroutine of its own
 		if requestCtx, ok := ctx.Value(proxyRequestContextKey{}).(context.Context); ok {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithCancel(ctx)
-			stop := context.AfterFunc(requestCtx, cancel)
+			stop := crash.ContextAfterFunc(requestCtx, cancel)
 			defer func() { stop(); cancel() }()
 		}
 		port := proxy.Port()
@@ -207,7 +209,6 @@ func proxyOriginTransport(direct *http.Transport, raw string) (*http.Transport, 
 			}
 		}
 		var conn net.Conn
-		var err error
 		proxyAddress := net.JoinHostPort(proxy.Hostname(), port)
 		if proxy.Scheme == "https" && direct.DialTLSContext != nil {
 			conn, err = direct.DialTLSContext(ctx, network, proxyAddress)
@@ -224,7 +225,7 @@ func proxyOriginTransport(direct *http.Transport, raw string) (*http.Transport, 
 			}
 		}()
 		rawConn := conn
-		stop := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+		stop := crash.ContextAfterFunc(ctx, func() { _ = rawConn.Close() })
 		defer stop()
 		if proxy.Scheme == "https" && direct.DialTLSContext == nil {
 			// pig additive (D191): the proxy's own chain is checked like every other TLS peer's.
@@ -257,7 +258,8 @@ func proxyOriginTransport(direct *http.Transport, raw string) (*http.Transport, 
 		success = true
 		return &proxyBufferedConn{Conn: conn, reader: reader}, nil
 	}
-	transport.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+	transport.DialTLSContext = func(ctx context.Context, network, address string) (_ net.Conn, err error) {
+		defer crash.Catch(&err) // pig additive (D671): net/http dials on a goroutine of its own
 		conn, err := transport.DialContext(ctx, network, address)
 		if err != nil {
 			return nil, err

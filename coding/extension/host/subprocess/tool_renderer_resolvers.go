@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
+
 	"github.com/Pi-in-Go/PiG/coding/extension"
 )
 
@@ -169,7 +171,7 @@ func (h *Host) goToolRendererResolution(resolve func()) {
 	if h.toolRendererResolutionsClosed {
 		return
 	}
-	h.toolRendererResolutions.Go(resolve)
+	h.toolRendererResolutions.Go(crash.Guard(resolve))
 }
 
 // closeToolRendererResolutions stops new resolution requests and waits for the running ones.

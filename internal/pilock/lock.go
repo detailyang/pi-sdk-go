@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodeerrno"
 	"github.com/Pi-in-Go/PiG/internal/noderealpath"
 )
@@ -283,7 +284,10 @@ func acquireWithProbe(ctx context.Context, path string, stale, update time.Durat
 	lock := &Lock{path: path, mtime: mtime, precision: precision, ctx: ctx, cancel: cancel, stop: make(chan struct{}), done: make(chan struct{}), onCompromised: onCompromised}
 	held.add(lock)
 	//portlint:allow asyncorder the heartbeat is proper-lockfile's update timer of the lock lockfile.lockSync returns (settings-manager.ts:204); Release joins it (close(stop), <-done) before it removes the directory
-	go lock.heartbeat(stale, update)
+	go func() { //portlint:allow golifetime heartbeat returns on lock.stop and closes lock.done, which Release waits for
+		defer crash.Recover()
+		lock.heartbeat(stale, update)
+	}()
 	return lock, nil
 }
 

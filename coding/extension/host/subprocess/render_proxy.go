@@ -13,6 +13,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -156,7 +157,10 @@ func (c *renderProxyComponent) Render(width int) []string {
 	c.mu.Unlock()
 
 	if start {
-		go c.requestLoop()
+		go func() { //portlint:allow golifetime the loop returns once the answered generation is the current one; its request ends with the connection
+			defer crash.Recover()
+			c.requestLoop()
+		}()
 	}
 	// The frame that paints the component gives it the clicks made on its placeholder, in the order they came (holdEarlyClick).
 	for _, click := range early {
@@ -191,7 +195,10 @@ func (c *renderProxyComponent) Invalidate() {
 	c.requesting = true
 	c.mu.Unlock()
 	if start {
-		go c.requestLoop()
+		go func() { //portlint:allow golifetime the loop returns once the answered generation is the current one; its request ends with the connection
+			defer crash.Recover()
+			c.requestLoop()
+		}()
 	}
 }
 
@@ -213,7 +220,10 @@ func (c *renderProxyComponent) SetExpanded(expanded bool) {
 	c.requesting = true
 	c.mu.Unlock()
 	if start {
-		go c.requestLoop()
+		go func() { //portlint:allow golifetime the loop returns once the answered generation is the current one; its request ends with the connection
+			defer crash.Recover()
+			c.requestLoop()
+		}()
 	}
 }
 
@@ -235,7 +245,10 @@ func (c *renderProxyComponent) SetOutputPad(padding int) {
 	c.requesting = true
 	c.mu.Unlock()
 	if start {
-		go c.requestLoop()
+		go func() { //portlint:allow golifetime the loop returns once the answered generation is the current one; its request ends with the connection
+			defer crash.Recover()
+			c.requestLoop()
+		}()
 	}
 }
 
@@ -369,7 +382,10 @@ func (c *renderProxyComponent) enqueueEvent(ev ViewEventPayload) {
 	c.mu.Unlock()
 	if start {
 		//portlint:allow golifetime requestLoop ends when its answer is current: it clears c.requesting under c.mu, and only the component's next frame starts another; one loop per component
-		go c.requestLoop()
+		go func() {
+			defer crash.Recover()
+			c.requestLoop()
+		}()
 	}
 }
 

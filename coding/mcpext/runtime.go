@@ -18,6 +18,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/coding/pigversion"
 	"github.com/Pi-in-Go/PiG/internal/configvalue"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
@@ -446,6 +447,8 @@ func (c *Connection) GetClient(ctx context.Context) (*mcp.Client, error) {
 		flight = &openFlight{done: make(chan struct{})}
 		c.opening = flight
 		c.background.Go(func() {
+			defer crash.Recover()
+
 			flight.client, flight.err = c.open(c.lifetime)
 			c.mu.Lock()
 			c.opening = nil
@@ -834,6 +837,8 @@ func (c *Connection) startBackground(f func()) {
 	c.background.Add(1)
 	c.mu.Unlock()
 	go func() {
+		defer crash.Recover()
+
 		defer c.background.Done()
 		f()
 	}()

@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 )
 
@@ -144,7 +145,10 @@ func (l *callLanes) pushCall(lane string, initiated <-chan struct{}, run func())
 	current = &callLane{queue: []queuedCall{{run: first, place: l.starts.Reserve()}}, initiated: initiated}
 	l.lanes[lane] = current
 	l.mu.Unlock()
-	go l.drain(lane, current)
+	go func() { //portlint:allow golifetime the drain returns once its lane is empty, which deletes the lane
+		defer crash.Recover()
+		l.drain(lane, current)
+	}()
 }
 
 func (l *callLanes) drain(lane string, current *callLane) {
@@ -263,6 +267,8 @@ func (h *Host) queueCallDone(me *managedExt, conn *Conn, lanes *callLanes, callI
 		mark := func() { once.Do(func() { close(initiated) }) }
 		finished := make(chan struct{})
 		go func() {
+			defer crash.Recover()
+
 			defer close(finished)
 			defer mark()
 			defer release()
@@ -630,7 +636,7 @@ func (h *Host) runCallWithContext(me *managedExt, conn *Conn, callID string, cal
 				var cancel context.CancelFunc
 				dialogCtx, cancel = context.WithCancel(callCtx)
 				defer cancel()
-				defer context.AfterFunc(signal, cancel)()
+				defer crash.ContextAfterFunc(signal, cancel)()
 			}
 		}
 		result, err = h.uiBridge.handleCall(dialogCtx, me.config.Name, conn, call)

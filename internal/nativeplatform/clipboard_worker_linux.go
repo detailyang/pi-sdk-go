@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
 
@@ -51,6 +52,8 @@ func (w *clipboardWorker) run(ctx context.Context, image bool) clipboardReadResu
 	w.task = task
 	w.mu.Unlock()
 	go func() {
+		defer crash.Recover()
+
 		result := w.read(privateCtx, image)
 		cancel()
 		w.mu.Lock()

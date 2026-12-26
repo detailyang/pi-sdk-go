@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -291,6 +292,8 @@ func runStartupComponentWithBlocked(component startupComponent, opts StartupUIOp
 		}
 		done := make(chan struct{})
 		go func() {
+			defer crash.Recover()
+
 			terminal.Stop()
 			close(done)
 		}()

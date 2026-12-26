@@ -17,6 +17,7 @@ import (
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonstringify"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
 	"github.com/Pi-in-Go/PiG/mcp"
@@ -260,6 +261,8 @@ func CreateMcpResourceToolDefinitions(options ResourceToolsOptions) []extension.
 		var wg sync.WaitGroup
 		for i, server := range servers {
 			wg.Go(func() {
+				defer crash.Recover()
+
 				items, err := all(ctx, server, requestOptions(server))
 				outcomes[i] = outcome{items, err}
 			})

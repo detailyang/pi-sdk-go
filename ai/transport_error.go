@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 	"github.com/Pi-in-Go/PiG/internal/nodeerrno"
 )
@@ -69,8 +70,10 @@ func (transport *nodeFetchTransport) RoundTrip(request *http.Request) (*http.Res
 	gotConn := false
 	if transport.connectionIdle {
 		// Only the owned transport needs idle activation. Caller-provided fetch clients retain the original request context identity.
+		scope := crash.Current() // pig additive (D671): the callbacks run on the goroutines of a pooled connection
 		trace := &httptrace.ClientTrace{
 			GotConn: func(info httptrace.GotConnInfo) {
+				defer scope.Recover()
 				activateHTTPIdleTimeout(info.Conn)
 				responseMu.Lock()
 				dialed = dialedConn(info.Conn)
@@ -78,6 +81,7 @@ func (transport *nodeFetchTransport) RoundTrip(request *http.Request) (*http.Res
 				responseMu.Unlock()
 			},
 			PutIdleConn: func(error) {
+				defer scope.Recover()
 				responseMu.Lock()
 				body := observed
 				responseMu.Unlock()

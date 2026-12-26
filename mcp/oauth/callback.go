@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Ports packages/mcp/src/oauth/callback.ts.
@@ -138,6 +140,8 @@ func ListenOAuthCallbackServer(options OAuthCallbackServerOptions) (*OAuthCallba
 	}
 	s.server = &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 30 * time.Second, ConnState: s.trackConn}
 	go func() {
+		defer crash.Recover()
+
 		defer close(s.done)
 		_ = s.server.Serve(listener)
 	}()
@@ -163,7 +167,7 @@ func (s *OAuthCallbackServer) WaitForCallback(ctx context.Context, state string,
 		return OAuthCallback{}, errors.New("OAuth state is already pending")
 	}
 	entry := &pendingCallback{result: make(chan callbackResult, 1), path: only}
-	entry.timer = time.AfterFunc(s.timeout, func() {
+	entry.timer = crash.AfterFunc(s.timeout, func() {
 		s.mu.Lock()
 		current := s.pending[state]
 		if current == entry {

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 )
 
@@ -92,14 +93,16 @@ func StartOAuthCallbackServer[T any](ctx context.Context, options OAuthCallbackS
 	}
 	s.server = &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: oauthCallbackHeaderTimeout}
 	go func() {
+		defer crash.Recover()
+
 		defer close(s.served)
 		_ = s.server.Serve(listener) // returns when Close shuts the server down
 	}()
 	// finish reads both under the lock, so a watcher that fires at once waits for the assignments.
 	s.mu.Lock()
-	s.stopCtx = context.AfterFunc(ctx, func() { s.finish(nil, false, errors.New("Login cancelled")) })
+	s.stopCtx = crash.ContextAfterFunc(ctx, func() { s.finish(nil, false, errors.New("Login cancelled")) })
 	if options.Timeout > 0 {
-		s.timer = time.AfterFunc(options.Timeout, func() { s.finish(nil, false, fmt.Errorf("%s sign-in timed out", options.ProviderName)) })
+		s.timer = crash.AfterFunc(options.Timeout, func() { s.finish(nil, false, fmt.Errorf("%s sign-in timed out", options.ProviderName)) })
 	}
 	s.mu.Unlock()
 	return s, nil
@@ -267,6 +270,8 @@ func WaitForCallbackOrManualInput[T any](ctx context.Context, interaction AuthIn
 	var manualErr error
 	manualDone := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(manualDone)
 		input, err := interaction.Prompt(manualCtx, prompt)
 		mu.Lock()
@@ -332,6 +337,8 @@ func manualCodeInteraction(callbacks OAuthLoginCallbacks) AuthInteraction {
 		}
 		input := make(chan manualInput, 1)
 		go func() {
+			defer crash.Recover()
+
 			value, err := callbacks.OnManualCodeInput()
 			input <- manualInput{value, err}
 		}()

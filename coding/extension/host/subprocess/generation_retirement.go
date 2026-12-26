@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // commandGate counts the command requests running on one extension generation and runs a callback when the last of them returns.
@@ -113,6 +114,8 @@ func (h *Host) goRetirement(retirement *generationRetirement) {
 		return
 	}
 	h.retirementTasks.Go(func() {
+		defer crash.Recover()
+
 		retirement.do()
 		h.retirementMu.Lock()
 		delete(h.retirements, retirement)

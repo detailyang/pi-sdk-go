@@ -15,6 +15,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/coding/extensionset"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/packagemanager"
 )
 
@@ -110,7 +111,7 @@ func (l *DefaultResourceLoader) loadExtensionFiles(ctx context.Context, request 
 	factories := &extensionset.Loader{CWD: l.cwd, Inline: l.options.ExtensionFactories, Runtime: l.factoryRuntime, EventBus: l.eventBus}
 	// ctx ends the load; the extensions it loads belong to the loader, which stops them at its next load or Close. Pi's reload() has no caller whose end would stop them.
 	loadCtx, release := context.WithCancel(context.WithoutCancel(ctx))
-	stopWatching := context.AfterFunc(ctx, release)
+	stopWatching := crash.ContextAfterFunc(ctx, release)
 	defer stopWatching()
 	var result LoadExtensionsResult
 	if request.PreTrust != nil && l.files.host != nil {

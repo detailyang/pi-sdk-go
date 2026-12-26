@@ -366,7 +366,7 @@ func countTraceWakes(t testing.TB, r io.Reader) traceWakes {
 		id := transition.Resource.Goroutine()
 		if from == xtrace.GoNotExist && to == xtrace.GoRunnable {
 			for frame := range transition.Stack.Frames() {
-				if strings.Contains(frame.Func, "observedBodyReadiness).waitBody") {
+				if strings.Contains(frame.Func, "ai.newObservedBodyReadiness.func") { // the guarded goroutine that runs waitBody
 					waiters[id] = true
 					break
 				}

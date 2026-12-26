@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // acceptOutcome says how awaitConnection ended.
@@ -68,6 +70,8 @@ func (h *Host) awaitConnection(ctx context.Context, ln net.Listener, exited <-ch
 	}
 	stop, interrupted := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(interrupted)
 		select {
 		case <-exited:

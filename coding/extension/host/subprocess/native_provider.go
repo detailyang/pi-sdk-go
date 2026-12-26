@@ -13,6 +13,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // nativeProviderProxy binds callbacks to one registration connection. Captured
@@ -148,6 +149,8 @@ func (p *nativeProviderProxy) streamMethod(ctx context.Context, method string, m
 	args := map[string]any{"method": method, "params": map[string]any{"model": extension.ModelValue{Model: model}, payloadKey: payload, "options": wireOptions, "callbacks": nativeStreamCallbackNames(options)}}
 	//portlint:allow asyncorder Pi's Provider.stream returns the event stream at once and the provider fills it later (models.ts:213); the stream is the ordering point, every event and the terminal reaching the caller through stream.Push in order
 	go func() {
+		defer crash.Recover()
+
 		operation, cancel := context.WithCancelCause(ctx)
 		defer cancel(nil)
 		var eventError error

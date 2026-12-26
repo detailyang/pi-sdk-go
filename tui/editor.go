@@ -15,6 +15,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -1602,6 +1603,8 @@ func (e *Editor) kickFileAutocomplete(baseRes *AutocompleteSuggestions, fileTask
 		e.Invalidate()
 	}
 	go func() {
+		defer crash.Recover()
+
 		defer cancel()
 		if waits {
 			timer := time.NewTimer(attachmentAutocompleteDebounce)

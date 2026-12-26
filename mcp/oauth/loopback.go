@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 )
@@ -122,6 +123,8 @@ func WaitForLoopbackSignIn(ctx context.Context, options WaitForLoopbackSignInOpt
 		registered := make(chan struct{})
 		fromBrowser := make(chan responseResult, 1)
 		go func() {
+			defer crash.Recover()
+
 			received, err := options.Callback.WaitForCallback(WithCallbackRegistered(waitCtx, func() { close(registered) }), authorization.State, redirect.Pathname)
 			fromBrowser <- responseResult{received, err}
 		}()
@@ -137,6 +140,8 @@ func WaitForLoopbackSignIn(ctx context.Context, options WaitForLoopbackSignInOpt
 		if options.PromptForRedirectURL != nil {
 			fromUser = make(chan responseResult, 1)
 			go func() {
+				defer crash.Recover()
+
 				input, err := options.PromptForRedirectURL(waitCtx)
 				if err != nil {
 					fromUser <- responseResult{err: err}

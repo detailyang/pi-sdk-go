@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 )
 
@@ -141,7 +142,7 @@ func (t *tuiBase) queryTerminalColors(out io.Writer, options TerminalColorQueryO
 		return result
 	}
 	if query.deliver != nil {
-		query.timer = time.AfterFunc(time.Until(deadline), func() {
+		query.timer = crash.AfterFunc(time.Until(deadline), func() {
 			queries.mu.Lock()
 			defer queries.mu.Unlock()
 			if query.timer != nil {

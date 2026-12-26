@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // TypeEngineSession is what the host asks the TypeBox engine for on behalf of one extension connection: Serve answers its type.engine requests, and Close cancels the work the
@@ -54,6 +56,8 @@ func (t *typeEngineTable) session(conn *Conn, open func() TypeEngineSession) (se
 	}
 	t.conns[conn] = session
 	go func() {
+		defer crash.Recover()
+
 		<-conn.Done()
 		t.closeConn(conn)
 	}()

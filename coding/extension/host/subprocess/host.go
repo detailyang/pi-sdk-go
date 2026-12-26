@@ -42,6 +42,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/invocation"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
 	"github.com/Pi-in-Go/PiG/coding/extension/internal/eventsegment"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
 
@@ -282,6 +283,10 @@ func extConfigOrigin(config ExtConfig) string {
 //
 // pig-specific: no upstream equivalent.
 type Host struct {
+	// forget withdraws the termination that the end of an embedded session would run.
+	// pig additive (D671).
+	forget func()
+
 	// session is the embedded session the extensions belong to; nil is the process (pig additive (D671)).
 	session *sessionenv.Session
 	// cells is the registry of cell processes shared with other Hosts, and group this Host's ready.group in it; both are unset for a Host that shares no cells. pig additive (D232): Host.ShareCells.
@@ -860,8 +865,7 @@ func NewHostWithConfigRoot(cwd, configRoot string) *Host {
 	}
 	cacheDir := filepath.Join(configroot.CacheRoot(configRoot), "ext")
 	recoveryContext, recoveryCancel := context.WithCancel(context.Background())
-
-	return &Host{
+	h := &Host{
 		providerRuntime:       extension.CreateExtensionRuntime(),
 		recoveryContext:       recoveryContext,
 		recoveryCancel:        recoveryCancel,
@@ -875,6 +879,8 @@ func NewHostWithConfigRoot(cwd, configRoot string) *Host {
 		quarantinedCells:      make(map[string]string),
 		packedCellSupervisors: make(map[string]*Supervisor),
 	}
+	h.forget = crash.OnEnd(h.TerminateProcesses) // pig additive (D671): a crashed session may never reach Shutdown
+	return h
 }
 
 // SetSession makes the extensions of the Host run with the environment of an embedded session. Call it before an extension loads.
@@ -1708,6 +1714,8 @@ func fillTogether(configs []ExtConfig, include func(*ExtConfig) bool, fill func(
 		}
 		slots <- struct{}{}
 		running.Go(func() {
+			defer crash.Recover()
+
 			defer func() { <-slots }()
 			fill(&configs[i])
 		})
@@ -2235,7 +2243,7 @@ func (h *Host) goDrainTask(fn func()) bool {
 	if h.drainTasksClosed {
 		return false
 	}
-	h.drainTasks.Go(fn)
+	h.drainTasks.Go(crash.Guard(fn))
 	return true
 }
 
@@ -3002,6 +3010,9 @@ func (h *Host) Shutdown(reason string) {
 
 	h.removeSockRuntimeDir()
 	h.fusedLog.remove()
+	if h.forget != nil {
+		h.forget()
+	}
 }
 
 // ensureSockRuntimeDir lazily creates this Host's private socket directory under
@@ -3638,7 +3649,9 @@ func (h *Host) connectExt(ctx, extCtx context.Context, cancel context.CancelFunc
 		h.fusedLog.export()
 		hostConn, extConn := newFusedConn()
 		serve := me.inProcServe
-		go func() { //portlint:allow asyncorder serve is the fused extension's own process half: it runs the extension's factory and frame loop in this process (loader.ts:625-645 initializeExtension awaits factory(load.api)); the fused connection is its only link to the host and orders every frame
+		go func() {
+			defer crash.Recover()
+			//portlint:allow asyncorder serve is the fused extension's own process half: it runs the extension's factory and frame loop in this process (loader.ts:625-645 initializeExtension awaits factory(load.api)); the fused connection is its only link to the host and orders every frame
 			if err := serve(extConn); err != nil && extCtx.Err() == nil {
 				fmt.Fprintf(os.Stderr, "extension %s (fused): %v\n", me.config.Name, err)
 			}
@@ -3804,7 +3817,9 @@ func (h *Host) connectExt(ctx, extCtx context.Context, cancel context.CancelFunc
 	// status is captured so the crash path can tell a real crash
 	// (non-zero/signal) from a clean, intentional exit(0).
 	stderrLog := me.stderrLog
-	go func() { //portlint:allow asyncorder the reaper waits for the child (cmd.Wait) and closes exitedCh, which the crash path and Shutdown join through me.exited(); Pi has no counterpart (Node reaps its children itself)
+	go func() {
+		defer crash.Recover()
+		//portlint:allow asyncorder the reaper waits for the child (cmd.Wait) and closes exitedCh, which the crash path and Shutdown join through me.exited(); Pi has no counterpart (Node reaps its children itself)
 		me.waitErr = cmd.Wait()
 		stderrLog.closeWriter()
 		_ = processTree.Close()
@@ -5414,7 +5429,9 @@ func (h *Host) goHandleIncoming(me *managedExt, conn *Conn) {
 	h.loops[conn] = incomingLoop{ended: ended}
 	h.loopsMu.Unlock()
 	//portlint:allow golifetime the loop ends with its connection, which Shutdown closes (closeIncomingLoops) and whose loop it waits for (awaitIncomingLoops)
-	go func() { //portlint:allow asyncorder the loop is registered before it runs, and Shutdown joins it through the registry
+	go func() {
+		defer crash.Recover()
+		//portlint:allow asyncorder the loop is registered before it runs, and Shutdown joins it through the registry
 		// The goroutine's last acts, in this order: the loop leaves the registry, then its end is announced.
 		defer close(ended)
 		defer h.forgetIncomingLoop(conn)
@@ -5579,6 +5596,8 @@ func (h *Host) handleIncoming(me *managedExt, conn *Conn) {
 					applied = lanes.barrierMark()
 				}
 				go func() {
+					defer crash.Recover()
+
 					applied()
 					conn.deliverRequestState(state)
 					if state.State == "suspended" {
@@ -6117,7 +6136,8 @@ type extensionConsole struct {
 	log      io.Writer
 }
 
-func (c extensionConsole) Write(p []byte) (int, error) {
+func (c extensionConsole) Write(p []byte) (_ int, err error) {
+	defer crash.Catch(&err) // pig additive (D671): os/exec copies on a goroutine of its own
 	if c.log != nil {
 		_, _ = c.log.Write(p)
 	}

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // sseIdleTransport ends a text/event-stream response that makes no semantic progress for the configured HTTP idle timeout. The byte-level idle
@@ -29,7 +31,7 @@ func (t *sseIdleTransport) RoundTrip(request *http.Request) (*http.Response, err
 		return response, nil
 	}
 	body := &sseIdleBody{ReadCloser: response.Body, timeout: timeout}
-	body.timer = time.AfterFunc(timeout, body.expire)
+	body.timer = crash.AfterFunc(timeout, body.expire)
 	response.Body = body
 	return response, nil
 }

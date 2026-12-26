@@ -14,6 +14,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // terminalInput returns the reader for keyboard input from file.
@@ -99,7 +101,7 @@ func newTerminalInputWaiter(ctx context.Context, _ *os.File) (*terminalInputWait
 		cancelWrite:  cancelWrite,
 		callbackDone: make(chan struct{}),
 	}
-	w.stopCallback = context.AfterFunc(ctx, func() {
+	w.stopCallback = crash.ContextAfterFunc(ctx, func() {
 		_, _ = cancelWrite.Write([]byte{0})
 		close(w.callbackDone)
 	})
@@ -150,6 +152,8 @@ func (t *ProcessTerminal) startResizeWatcher(ctx context.Context, onResize func(
 	winchCh := make(chan os.Signal, 1)
 	signal.Notify(winchCh, syscall.SIGWINCH)
 	go func() {
+		defer crash.Recover()
+
 		for {
 			select {
 			case <-ctx.Done():

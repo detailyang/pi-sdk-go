@@ -14,6 +14,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 	"github.com/Pi-in-Go/PiG/internal/sortx"
 	"github.com/Pi-in-Go/PiG/tui"
@@ -452,6 +453,8 @@ func (m *InteractiveMode) runLoginRegisteredOAuth(loginCtx context.Context, prov
 	authPath := auth.Path()
 	var rejection loginRejection
 	go func() {
+		defer crash.Recover()
+
 		defer loginCancel()
 
 		cred, err := runOAuthProviderLogin(loginCtx, provider, cb, interaction)
@@ -639,6 +642,8 @@ func (m *InteractiveMode) runLoginOpenAICodex(loginCtx context.Context) error {
 
 	var rejection loginRejection
 	go func() {
+		defer crash.Recover()
+
 		defer loginCancel()
 
 		cred, err := loginOpenAICodex(loginCtx, cb)
@@ -732,6 +737,8 @@ func (m *InteractiveMode) runLoginGitHubCopilotDialog(loginCtx context.Context) 
 
 	var rejection loginRejection
 	go func() {
+		defer crash.Recover()
+
 		defer loginCancel()
 
 		cred, err := loginGitHubCopilotForParity(loginCtx, cb)
@@ -984,7 +991,10 @@ var openBrowser = func(target string) error {
 	if err := command.Start(); err != nil {
 		return err
 	}
-	go func() { _ = command.Wait() }()
+	go func() { //portlint:allow golifetime reaps the browser launcher, whose exit ends it; Pi unrefs that child
+		defer crash.Recover()
+		_ = command.Wait()
+	}()
 	return nil
 }
 

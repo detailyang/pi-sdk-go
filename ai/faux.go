@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
 
@@ -490,36 +491,39 @@ func (p *FauxProviderHandle) streamStep(ctx context.Context, model *Model, reque
 	builder.partialCopy = (*AssistantMessage).ShallowCopy
 	builder.afterPush = p.afterPush
 	turn := builder.stream.executor.newTurn()
-	go turn.run(func(turn *continuationTurn) {
-		defer builder.produceUnder(turn)()
-		// faux.ts:stream `await streamOptions?.onResponse?.(...)`. The handler's own asynchronous work is a separate scoped wait.
-		var hookErr error
-		if options.OnResponse != nil {
-			hookErr = options.OnResponse(ctx, ProviderResponse{Status: 200, Headers: map[string]string{}}, model)
-		}
-		suspendContinuation(turn)
-		if hookErr != nil {
-			builder.failFaux(StopReasonError, hookErr)
-			return
-		}
-		if step == nil {
-			builder.setUsage(p.estimateUsage(request, options, nil))
-			builder.failFaux(StopReasonError, errors.New("No more faux responses queued"))
-			return
-		}
-		if options.Deferred != nil && (options.Deferred.Enabled || options.Deferred.Object) {
-			handle := p.submitDeferred(model, request, options, *step)
-			builder.partial.Deferred = &handle
-			p.streamWithDeltas(turn, ctx, builder, FauxResponse{StopReason: string(StopReasonDeferred), Deferred: &handle, usage: &Usage{}})
-			return
-		}
-		response, err := p.resolveResponse(turn, *step, request, options, model)
-		if err != nil {
-			builder.failFaux(StopReasonError, err)
-			return
-		}
-		p.streamWithDeltas(turn, ctx, builder, response)
-	})
+	go func() {
+		defer crash.Recover()
+		turn.run(func(turn *continuationTurn) {
+			defer builder.produceUnder(turn)()
+			// faux.ts:stream `await streamOptions?.onResponse?.(...)`. The handler's own asynchronous work is a separate scoped wait.
+			var hookErr error
+			if options.OnResponse != nil {
+				hookErr = options.OnResponse(ctx, ProviderResponse{Status: 200, Headers: map[string]string{}}, model)
+			}
+			suspendContinuation(turn)
+			if hookErr != nil {
+				builder.failFaux(StopReasonError, hookErr)
+				return
+			}
+			if step == nil {
+				builder.setUsage(p.estimateUsage(request, options, nil))
+				builder.failFaux(StopReasonError, errors.New("No more faux responses queued"))
+				return
+			}
+			if options.Deferred != nil && (options.Deferred.Enabled || options.Deferred.Object) {
+				handle := p.submitDeferred(model, request, options, *step)
+				builder.partial.Deferred = &handle
+				p.streamWithDeltas(turn, ctx, builder, FauxResponse{StopReason: string(StopReasonDeferred), Deferred: &handle, usage: &Usage{}})
+				return
+			}
+			response, err := p.resolveResponse(turn, *step, request, options, model)
+			if err != nil {
+				builder.failFaux(StopReasonError, err)
+				return
+			}
+			p.streamWithDeltas(turn, ctx, builder, response)
+		})
+	}()
 	return builder.stream, nil
 }
 
@@ -744,7 +748,7 @@ func (pacer *fauxPacer) scheduleChunk(turn *continuationTurn, chunk string) {
 		delay := max(time.Duration(float64(tokens)/float64(pacer.tokensPerSecond)*float64(time.Second)), time.Millisecond)
 		if pacer.timer == nil {
 			//perf:ok created once per pacer; later chunks re-arm it with Reset
-			pacer.timer = time.AfterFunc(delay, pacer.fire)
+			pacer.timer = crash.AfterFunc(delay, pacer.fire)
 		} else {
 			// The last chunk's timer fired before its await returned, so the timer is free to arm again.
 			pacer.timer.Reset(delay)

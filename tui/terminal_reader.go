@@ -9,6 +9,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // ReadInputStream delivers raw reads synchronously until EOF, a read error, or cancellation. The callback must return when ctx is cancelled. Files stay open for the next terminal owner. Other ReadClosers are closed on cancellation to interrupt Read; non-closable readers must complete each Read without waiting for external input.
@@ -62,7 +64,7 @@ func newTerminalReader(ctx context.Context, source io.Reader) (*terminalReader, 
 		r.waiter = waiter
 	} else if closer, ok := source.(io.ReadCloser); ok {
 		r.closeDone = make(chan struct{})
-		r.stopClose = context.AfterFunc(ctx, func() {
+		r.stopClose = crash.ContextAfterFunc(ctx, func() {
 			_ = closer.Close()
 			close(r.closeDone)
 		})

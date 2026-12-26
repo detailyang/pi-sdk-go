@@ -16,6 +16,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/piglogin"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
@@ -496,6 +497,8 @@ func toolResultDiff(_ string, arguments map[string]any, result any) *frontend.Di
 func (m *InteractiveMode) leaveFrontendAsync(reason string) {
 	ctx := m.backgroundCtx
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		_ = m.postToMain(ctx, func() { m.leaveFrontend(reason) })
 	})
 }

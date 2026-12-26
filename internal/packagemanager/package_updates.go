@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 )
 
@@ -119,7 +120,10 @@ func RunWithTimeout(cmd *exec.Cmd, timeout time.Duration) (string, error) {
 		return "", err
 	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() {
+		defer crash.Recover()
+		done <- cmd.Wait()
+	}()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	var err error

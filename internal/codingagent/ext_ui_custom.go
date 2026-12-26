@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -85,7 +86,7 @@ func (u *ExtUIContext) Custom(ctx context.Context, factory extension.CustomFacto
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if u.m.runCtx != nil {
-		stop := context.AfterFunc(u.m.runCtx, cancel)
+		stop := crash.ContextAfterFunc(u.m.runCtx, cancel)
 		defer stop()
 	}
 	call := &customCall{u: u, result: make(chan customResult, 1), isOverlay: options.Overlay}
@@ -142,7 +143,10 @@ func (c *customCall) finishAsync(ctx context.Context, posted *sync.WaitGroup) {
 	if c.u.m.postUITask(c.finish) {
 		return
 	}
-	posted.Go(func() { c.u.m.runOnMain(ctx, c.finish) })
+	posted.Go(func() {
+		defer crash.Recover()
+		c.u.m.runOnMain(ctx, c.finish)
+	})
 }
 
 // build runs the factory on the owner loop and mounts what it returns.

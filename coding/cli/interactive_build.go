@@ -8,6 +8,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // interactiveRuntime adapts *coding.Runtime to the Session replacement contract of InteractiveMode.
@@ -58,7 +59,10 @@ func (r interactiveRuntime) EmitQuitShutdownAfterStop() {
 			session := r.rt.Session()
 			session.Dispose()
 			if host := session.ExtensionHost(); host != nil {
-				go host.TerminateProcesses() // on its own: the host's shutdown joins the goroutine that reports the drained loop
+				go func() { //portlint:allow golifetime ends once the extension processes are killed; it is on its own because the host's shutdown joins the goroutine that reports the drained loop
+					defer crash.Recover()
+					host.TerminateProcesses()
+				}()
 			}
 		})
 		return
@@ -71,6 +75,7 @@ func (r interactiveRuntime) EmitQuitShutdownAfterStop() {
 func exitAtDrainedQuit(session *coding.Session) {
 	// The report arrives on a goroutine of the extension host, which the host's shutdown joins, so the exit runs apart from it.
 	go func() { //portlint:allow golifetime the goroutine ends in the process exit (exitProcess), as Pi's loop-drain exit ends the process
+		defer crash.Recover()
 		session.Dispose()
 		stopStartupExtensions()
 		if host := session.ExtensionHost(); host != nil {

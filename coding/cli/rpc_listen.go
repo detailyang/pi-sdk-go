@@ -16,6 +16,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	piglet "github.com/Pi-in-Go/PiG/coding/piglet"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // pig additive (D232): connectionFlushTimeout bounds how long a connection's exit waits for its pending records to reach a peer that may have stopped reading.
@@ -54,7 +55,7 @@ func (h *heapSettler) touch() {
 		return
 	}
 	if h.timer == nil {
-		h.timer = time.AfterFunc(h.delay, h.fire)
+		h.timer = crash.AfterFunc(h.delay, h.fire)
 		return
 	}
 	h.timer.Reset(h.delay)
@@ -89,6 +90,8 @@ func holdForFurtherSignals(second chan os.Signal, fanout <-chan struct{}, server
 	select {
 	case <-fanout:
 		go func() {
+			defer crash.Recover()
+
 			defer signal.Stop(second)
 			select {
 			case s := <-second:
@@ -166,6 +169,8 @@ func (c *listenControls) add(controls rpcSessionControls) func() {
 	c.live[id] = controls
 	if c.stopping {
 		c.late.Go(func() {
+			defer crash.Recover()
+
 			controls.prelude()
 			controls.shutdown(syscall.Signal(receivedTerminationSignal.Load()))
 		})
@@ -194,7 +199,10 @@ func (c *listenControls) snapshot(stop bool) []rpcSessionControls {
 func (c *listenControls) each(stop bool, fn func(rpcSessionControls)) {
 	var wg sync.WaitGroup
 	for _, controls := range c.snapshot(stop) {
-		wg.Go(func() { fn(controls) })
+		wg.Go(func() {
+			defer crash.Recover()
+			fn(controls)
+		})
 	}
 	wg.Wait()
 }
@@ -318,6 +326,8 @@ func runRPCListen(ctx context.Context, flags Args, activePiglet *piglet.Piglet, 
 		signal.Notify(second, listenTerminationSignals()...)
 		fanout := make(chan struct{})
 		go func() {
+			defer crash.Recover()
+
 			defer close(fanout)
 			controls.each(true, func(c rpcSessionControls) { c.shutdown(sig) })
 		}()
@@ -337,6 +347,8 @@ func runRPCListen(ctx context.Context, flags Args, activePiglet *piglet.Piglet, 
 		fmt.Fprintf(os.Stderr, "pig --listen: %d connections are open; refusing further ones until a session ends\n", max) // pig additive (D232)
 	})
 	conns.Go(func() {
+		defer crash.Recover()
+
 		for {
 			conn, err := acceptWithBackoff(ctx, listener, func(err error, delay time.Duration) {
 				fmt.Fprintf(os.Stderr, "pig --listen: accept %s: %v; retrying in %v\n", path, netErrorCause(err), delay)
@@ -406,7 +418,12 @@ func runRPCListen(ctx context.Context, flags Args, activePiglet *piglet.Piglet, 
 	_ = listener.Close()
 	if forcedSig == 0 {
 		allDone := make(chan struct{})
-		go func() { conns.Wait(); controls.late.Wait(); close(allDone) }()
+		go func() {
+			defer crash.Recover()
+			conns.Wait()
+			controls.late.Wait()
+			close(allDone)
+		}()
 		select {
 		case <-allDone:
 		case forcedSig = <-forced:

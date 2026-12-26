@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/rpcclient"
 	"github.com/Pi-in-Go/PiG/internal/codexwsobserve"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/streamattachhook"
 )
 
@@ -200,6 +201,8 @@ func runProviderBridge(in io.Reader, out io.Writer) int {
 			cancels[request.ID] = cancel
 			mu.Unlock()
 			wg.Go(func() {
+				defer crash.Recover()
+
 				defer func() {
 					cancel()
 					mu.Lock()

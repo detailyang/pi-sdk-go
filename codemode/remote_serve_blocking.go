@@ -2,7 +2,11 @@
 
 package codemode
 
-import "context"
+import (
+	"context"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
+)
 
 // ServeRemote is the remote end of RemoteSandbox: it runs one execution's VM on the calling goroutine under an interrupt
 // budget and forwards everything it reports through exchange, asking the client for the result of every tool call. It
@@ -43,7 +47,7 @@ func serveRemote(ctx context.Context, request RemoteRequest, exchange RemoteExch
 	defer s.loop.close()
 	if s.channel != nil {
 		// A context that ends interrupts a VM that is still computing.
-		defer context.AfterFunc(ctx, s.stopChannel)()
+		defer crash.ContextAfterFunc(ctx, s.stopChannel)()
 	}
 	for !s.resolved {
 		if job := s.loop.next(); job != nil {

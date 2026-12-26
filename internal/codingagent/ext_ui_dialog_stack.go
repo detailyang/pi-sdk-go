@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -50,7 +51,7 @@ func awaitOwnerDialog[T any](m *InteractiveMode, ctx context.Context, commit fun
 	m.awaitedDialogs[wait] = struct{}{}
 	defer delete(m.awaitedDialogs, wait)
 	err := m.awaitExtensionUI(ctx, func(workCtx context.Context) error {
-		stop := context.AfterFunc(workCtx, dismiss)
+		stop := crash.ContextAfterFunc(workCtx, dismiss)
 		defer stop()
 		var err error
 		value, err = ask(dialogCtx, &ExtUIContext{m: m, commit: commit})

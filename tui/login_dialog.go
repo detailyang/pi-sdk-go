@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/weburl"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
@@ -271,6 +272,8 @@ func (d *LoginDialogComponent) activateDeviceCodeLocked(info OAuthDeviceCodeInfo
 		copyText := d.copyText
 		//portlint:allow golifetime the goroutine ends when the clipboard writer returns; it only takes the dialog lock and requests a repaint
 		go func() {
+			defer crash.Recover()
+
 			message := "Code copied to clipboard"
 			if copyText == nil || copyText(info.UserCode) != nil {
 				message = "Copy code manually"

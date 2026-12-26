@@ -20,6 +20,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/tsruntime"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/installchange"
 )
 
@@ -296,6 +297,8 @@ func (p *packedProcessState) startWait() <-chan struct{} {
 	p.waitOnce.Do(func() {
 		p.waitDone = make(chan struct{})
 		go func() {
+			defer crash.Recover()
+
 			p.waitErr = p.cmd.Wait()
 			p.console.finish(p.cmd.WaitDelay)
 			p.stderrLog.closeWriter()
@@ -806,7 +809,10 @@ func (h *Host) startGoPackedCellOnce(ctx context.Context, cell *runtimecell.GoPa
 	processState.stderrLog.hold()
 	h.runningWatchers.Add(1)
 	//portlint:allow golifetime the watcher closes processState.watcherDone when the process ends or, for a state released while its process runs on, when the state is released; Host.Shutdown waits on it for every process in h.watchedPacked whose process it ended
-	go h.watchPackedProcess(processState)
+	go func() {
+		defer crash.Recover()
+		h.watchPackedProcess(processState)
+	}()
 	if acceptErr != nil {
 		return staged, registered, acceptErr
 	}

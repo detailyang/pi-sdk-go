@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
@@ -677,6 +678,8 @@ func (c *LlamaClient) startWatcher(ctx context.Context, onEvent func(LlamaModelE
 	sent := make(chan struct{})
 	var group sync.WaitGroup
 	group.Go(func() {
+		defer crash.Recover()
+
 		_ = c.watch(watchCtx, onEvent, func() { close(sent) })
 	})
 	<-sent

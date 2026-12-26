@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Remote protocol: the VM runs in another isolate, reached over an RPC boundary such as a Cloudflare Durable Object
@@ -103,6 +105,8 @@ func (r *RemoteSandbox) launcher(remote func() (Remote, error), interruptBudget 
 		channel := &remoteChannel{events: events, waiting: map[int]func(*RemoteReply, error){}, cancel: cancel}
 		request := RemoteRequest{Data: data, InterruptBudget: interruptBudget}
 		r.served.Go(func() {
+			defer crash.Recover()
+
 			err := target.Execute(executeCtx, request, channel.exchange)
 			stopped, settled := channel.state()
 			switch {

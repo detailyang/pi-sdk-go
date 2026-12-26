@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // AgentContext is the state a standalone loop starts from. Mirrors upstream AgentContext (types.ts): the transcript visible to the model and the tools available in the run.
@@ -213,6 +214,8 @@ func finishAgentEventStream(ctx context.Context, stream *AgentEventStream, messa
 func AgentLoop(ctx context.Context, prompts []AgentMessage, agentContext AgentContext, config AgentLoopConfig, streamFn StreamFn) *AgentEventStream {
 	stream := newAgentEventStream()
 	go func() {
+		defer crash.Recover()
+
 		messages, err := RunAgentLoop(ctx, prompts, agentContext, config, func(event AgentEvent) error {
 			stream.Push(event)
 			return nil
@@ -229,6 +232,8 @@ func AgentLoopContinue(ctx context.Context, agentContext AgentContext, config Ag
 	}
 	stream := newAgentEventStream()
 	go func() {
+		defer crash.Recover()
+
 		messages, err := RunAgentLoopContinue(ctx, agentContext, config, func(event AgentEvent) error {
 			stream.Push(event)
 			return nil

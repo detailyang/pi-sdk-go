@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/crossspawn"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 )
@@ -178,21 +179,29 @@ func (t *StdioTransport) Start() error {
 	t.mu.Unlock()
 	pid := cmd.Process.Pid
 	trackProcessGroup(pid)
+	forget := crash.OnEnd(func() { killProcessTree(cmd, exited, true) }) // pig additive (D671): a crashed session closes no server
 
 	var readers sync.WaitGroup
 	readers.Go(func() {
+		defer crash.Recover()
+
 		t.readStdout(stdout)
 	})
 	if stderrPipe != nil {
 		readers.Go(func() {
+			defer crash.Recover()
+
 			t.readStderr(stderrPipe)
 		})
 	}
 	go func() {
+		defer crash.Recover()
+
 		// Like Node's `close` event: the process exited and its stdio closed.
 		readers.Wait()
 		_ = cmd.Wait()
 		untrackProcessGroup(pid)
+		forget()
 		t.mu.Lock()
 		closed := t.closed
 		t.cmd = nil
@@ -291,8 +300,8 @@ func (t *StdioTransport) Close() error {
 	default:
 	}
 	grace := min(stdinCloseGraceMs*time.Millisecond, closeTimeout)
-	termTimer := time.AfterFunc(grace, func() { killProcessTree(cmd, exited, false) })
-	killTimer := time.AfterFunc(grace+closeTimeout, func() {
+	termTimer := crash.AfterFunc(grace, func() { killProcessTree(cmd, exited, false) })
+	killTimer := crash.AfterFunc(grace+closeTimeout, func() {
 		killProcessTree(cmd, exited, true)
 		// A process no kill reaches (another process group; on Windows, the child of a server that
 		// already exited) can hold the pipes open forever, and Close waits for them.

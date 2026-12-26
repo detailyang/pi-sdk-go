@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/sortx"
 )
 
@@ -199,7 +200,7 @@ func (t *Attachment) Invoke(ctx context.Context, plugin string, ref Ref, nodeKey
 	}
 	ictx, stop := context.WithCancel(ctx)
 	defer stop()
-	defer context.AfterFunc(t.ctx, stop)()
+	defer crash.ContextAfterFunc(t.ctx, stop)()
 	res := t.r.Invoke(ictx, plugin, ref, nodeKey, intent, arg, inv)
 	if res.Outcome == OutcomeCancelled && ctx.Err() == nil {
 		return Result{Ticket: res.Ticket, Outcome: OutcomeStale, Error: "attachment ended"}

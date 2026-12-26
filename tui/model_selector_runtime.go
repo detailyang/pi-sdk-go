@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // modelSelectorRefreshTimeout is model-selector.ts:185 `timeoutMs`: the catalog refresh a selector starts is aborted after it.
@@ -132,7 +133,7 @@ func NewModelSelectorComponent(ui TUI, current *ai.Model, runtime ModelSelectorR
 	timeout := modelSelectorRefreshTimeout
 	refresh := func(owner context.Context) {
 		defer cancel()
-		defer context.AfterFunc(owner, cancel)()
+		defer crash.ContextAfterFunc(owner, cancel)()
 		ctx, cancelTimeout := context.WithTimeout(life, timeout)
 		defer cancelTimeout()
 		// refreshModelCatalogs races the refresh with the selector's signal (model-catalog-refresh.ts raceWithAbortSignal): once the timeout or
@@ -140,7 +141,10 @@ func NewModelSelectorComponent(ui TUI, current *ai.Model, runtime ModelSelectorR
 		// aborted is the same rejection. The task ends only after the refresh call has returned, which a refresh that honors its signal does
 		// at once, so the task owner's join covers the call.
 		settled := make(chan ai.ModelsRefreshResult, 1)
-		go func() { settled <- runtime.Refresh(ctx) }()
+		go func() {
+			defer crash.Recover()
+			settled <- runtime.Refresh(ctx)
+		}()
 		var result ai.ModelsRefreshResult
 		rejected := false
 		select {
@@ -170,7 +174,10 @@ func NewModelSelectorComponent(ui TUI, current *ai.Model, runtime ModelSelectorR
 			cancel()
 		}
 	} else {
-		ms.tasks.Go(func() { refresh(life) })
+		ms.tasks.Go(func() {
+			defer crash.Recover()
+			refresh(life)
+		})
 	}
 	return ms
 }

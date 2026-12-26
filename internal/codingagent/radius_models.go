@@ -20,6 +20,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/internal/configvalue"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // CatalogRefreshOptions selects providers and whether network access is allowed.
@@ -468,6 +469,8 @@ func (r *ModelRegistry) RefreshCatalogs(ctx context.Context, options CatalogRefr
 			continue
 		}
 		wg.Go(func() {
+			defer crash.Recover()
+
 			if err := r.refreshRadiusProvider(builtinCtx, provider, options.AllowNetwork); err != nil {
 				mu.Lock()
 				result.Errors[provider.ID()] = err
@@ -477,6 +480,8 @@ func (r *ModelRegistry) RefreshCatalogs(ctx context.Context, options CatalogRefr
 		})
 	}
 	wg.Go(func() {
+		defer crash.Recover()
+
 		native := r.refreshNativeModels(ctx, ai.ModelsRefreshOptions{AllowNetwork: new(options.AllowNetwork), Providers: options.Providers, Force: options.Force})
 		mu.Lock()
 		defer mu.Unlock()
@@ -486,6 +491,8 @@ func (r *ModelRegistry) RefreshCatalogs(ctx context.Context, options CatalogRefr
 		}
 	})
 	wg.Go(func() {
+		defer crash.Recover()
+
 		remote := r.refreshRemoteCatalogs(builtinCtx, ai.ModelsRefreshOptions{AllowNetwork: new(options.AllowNetwork), Providers: options.Providers, Force: options.Force})
 		mu.Lock()
 		defer mu.Unlock()

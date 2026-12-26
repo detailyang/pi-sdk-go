@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -27,7 +28,7 @@ func (m *InteractiveMode) shareSessionWithLoader(parent context.Context, session
 	m.appendChatBlock(tui.NewText(tui.ActiveTheme().Muted + sharePrivacyNotice + "\x1b[0m"))
 	loader := tui.NewBorderedLoader(m.tuiInst, tui.ActiveTheme(), "Uploading session...")
 	uploadCtx, cancel := context.WithCancel(parent)
-	stopLoaderCancel := context.AfterFunc(loader.CancellableContext().Context(), cancel)
+	stopLoaderCancel := crash.ContextAfterFunc(loader.CancellableContext().Context(), cancel)
 	defer func() {
 		stopLoaderCancel()
 		cancel()
@@ -50,6 +51,8 @@ func (m *InteractiveMode) shareSessionWithLoader(parent context.Context, session
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer crash.Recover()
+
 		status, err := shareSession(uploadCtx, session, state, shareGatewayURL(), nil, func(string) {})
 		done <- result{status: status, err: err}
 	}()

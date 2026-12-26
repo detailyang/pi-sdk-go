@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring/localecompare"
 	"github.com/Pi-in-Go/PiG/internal/sortx"
 	"github.com/Pi-in-Go/PiG/mcp"
@@ -126,6 +127,8 @@ func (e *Extension) ListMcpResources(ctx context.Context, serverName, cursor str
 	var wg sync.WaitGroup
 	for i, srv := range servers {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			items, err := srv.AllResources(ctx, resourceRequestOptions(srv))
 			outcomes[i] = outcome{items: items, err: err}
 		})
@@ -190,6 +193,8 @@ func (e *Extension) ListMcpResourceTemplates(ctx context.Context, serverName, cu
 	var wg sync.WaitGroup
 	for i, srv := range servers {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			items, err := srv.AllResourceTemplates(ctx, resourceRequestOptions(srv))
 			outcomes[i] = outcome{items: items, err: err}
 		})

@@ -22,6 +22,7 @@ import (
 	"sync"
 	"unicode/utf16"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsjson"
 	"github.com/Pi-in-Go/PiG/internal/jsonopts"
 	"github.com/Pi-in-Go/PiG/internal/jsonwire"
@@ -1937,7 +1938,10 @@ func (p *openAIProvider) Stream(ctx context.Context, transcript TranscriptContex
 	builder.abort = abort
 	httpReq = httpReq.WithContext(requestContext)
 	//portlint:allow asyncorder Pi's stream() starts a detached async IIFE and returns the stream (openai-completions.ts:320, :717); the stream owns this goroutine, which sends the request and runs the body pipeline as a turn of the stream's continuation executor (responseTurn in streamResponse), the ordering point with the consumer; coding's TestRPC33ObservationMatrix holds every observation of an immediate, delayed or held consumer of this API to Pi's
-	go builder.runResponse(func() error { return p.streamResponse(ctx, httpReq, opts, builder, grammarProps) })
+	go func() {
+		defer crash.Recover()
+		builder.runResponse(func() error { return p.streamResponse(ctx, httpReq, opts, builder, grammarProps) })
+	}()
 	return builder.stream, nil
 }
 

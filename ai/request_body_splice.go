@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsparity"
 )
 
@@ -401,8 +402,8 @@ type requestBodyReader struct {
 // Close does nothing. It makes the reader an io.ReadCloser, so http.NewRequest uses it as the body and the transport hands it to idleTimeoutConn.ReadFrom unwrapped.
 func (r *requestBodyReader) Close() error { return nil }
 
-func (r *requestBodyReader) Read(p []byte) (int, error) {
-	n := 0
+func (r *requestBodyReader) Read(p []byte) (n int, err error) {
+	defer crash.Catch(&err) // pig additive (D671): net/http sends the body on a goroutine of its own
 	for r.index < len(r.segments) && n < len(p) {
 		copied := copy(p[n:], r.segments[r.index][r.offset:])
 		n += copied

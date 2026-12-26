@@ -3,6 +3,8 @@ package ai
 import (
 	"context"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // runJoined runs the tasks concurrently, all at once like Promise.all, and waits for all of them. The first failure in time is the error returned. Like
@@ -14,6 +16,8 @@ func runJoined(ctx context.Context, tasks ...func(context.Context) error) error 
 	var first error
 	for _, task := range tasks {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			if err := task(ctx); err != nil {
 				once.Do(func() { first = err })
 			}

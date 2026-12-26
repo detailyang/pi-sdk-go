@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/goroutineid"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -64,7 +65,10 @@ func (o *tuiAltOwner) start() {
 	o.screen.SetRenderDeadline(o.armFrame)
 	o.screen.SetTickDispatcher(func(fn func()) { o.post(fn) })
 	//portlint:allow golifetime the owner is the screen's owned task: disposeTuiAlt and the dispose call end it through the screen's context (or close), and wait drains it
-	go o.run()
+	go func() {
+		defer crash.Recover()
+		o.run()
+	}()
 }
 
 // onOwner reports whether the caller is the owner goroutine. A nil owner (a screen state a test built without one) has none.

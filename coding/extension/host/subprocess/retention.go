@@ -6,6 +6,8 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type retentionGroupKey struct{}
@@ -206,6 +208,8 @@ func (h *Host) Retain() {
 			continue
 		}
 		parked.Go(func() {
+			defer crash.Recover()
+
 			if err := h.awaitParkAck(entry.share, entry.conns); err != nil {
 				// A process that cannot hold itself open ends with this Host.
 				entry.share.unpark()
@@ -231,6 +235,8 @@ func (h *Host) awaitParkAck(share *processShare, conns []*Conn) error {
 	}()
 	accepted := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		if conn, err := listener.Accept(); err == nil {
 			_ = conn.Close()
 			close(accepted)
@@ -245,6 +251,8 @@ func (h *Host) awaitParkAck(share *processShare, conns []*Conn) error {
 	var once sync.Once
 	for _, conn := range conns {
 		go func() {
+			defer crash.Recover()
+
 			select {
 			case <-conn.done:
 				once.Do(func() { close(stalled) })

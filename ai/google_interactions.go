@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 const googleInteractionsSkipThoughtSignature = "skip_thought_signature_validator"
@@ -191,6 +193,8 @@ func (p *googleInteractionsProvider) Stream(ctx context.Context, transcript Tran
 	}
 
 	go func() {
+		defer crash.Recover()
+
 		defer eventStream.End()
 		err := p.runStream(ctx, model, transcript, opts, &output, eventStream)
 		if err != nil {
@@ -281,7 +285,7 @@ func (p *googleInteractionsProvider) runStream(
 		var timer *time.Timer
 		if opts.TimeoutMs != nil && *opts.TimeoutMs > 0 {
 			ms := *opts.TimeoutMs
-			timer = time.AfterFunc(time.Duration(ms)*time.Millisecond, func() {
+			timer = crash.AfterFunc(time.Duration(ms)*time.Millisecond, func() {
 				cancelReq(fmt.Errorf("Google response headers timed out after %dms", ms))
 			})
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/invocation"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/handleryield"
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
 )
@@ -52,7 +53,10 @@ func (r *Runner) startMcpServersChange(event extension.McpServersChangeEvent) <-
 	}
 	r.mcp.emissions.Add(1)
 	//portlint:allow asyncorder one emission per event, as each upstream `void this.emit` is a chain of its own (runner.ts:465-468); the listener that started it waits for its first handler's acknowledgment before it reports and returns, which orders the first handler's synchronous part before the registering code as upstream's call stack does; the runner owns the goroutine (mcpServersState.emissions, DrainMcpServersChanges)
-	go r.emitMcpServersChange(ctx, event, enter)
+	go func() {
+		defer crash.Recover()
+		r.emitMcpServersChange(ctx, event, enter)
+	}()
 	return entered
 }
 

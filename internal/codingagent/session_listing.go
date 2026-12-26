@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring/localecompare"
 	"github.com/Pi-in-Go/PiG/internal/nodefs"
 	"github.com/Pi-in-Go/PiG/internal/procpolicy"
@@ -143,6 +144,8 @@ func summarizeSessionFilesWithOptions(files []string, options SessionListOptions
 	var workers sync.WaitGroup
 	for range min(maxConcurrentSessionInfoLoads, len(files)) {
 		workers.Go(func() {
+			defer crash.Recover()
+
 			for {
 				if ctx.Err() != nil {
 					return
@@ -157,7 +160,12 @@ func summarizeSessionFilesWithOptions(files []string, options SessionListOptions
 		})
 	}
 	joined := make(chan struct{})
-	go func() { workers.Wait(); close(results); close(joined) }()
+	go func() {
+		defer crash.Recover()
+		workers.Wait()
+		close(results)
+		close(joined)
+	}()
 	defer func() { cancel(); <-joined }()
 	byIndex := make([]*SessionInfo, len(files))
 	ordered := func() []SessionInfo {

@@ -34,6 +34,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/childwait"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/handleryield"
 	"github.com/Pi-in-Go/PiG/internal/sessionentry"
 	"github.com/Pi-in-Go/PiG/internal/viewcarrier"
@@ -52,7 +53,7 @@ func (g *rpcTaskGroup) Go(task func()) bool {
 	if g.closed {
 		return false
 	}
-	g.wg.Go(task)
+	g.wg.Go(crash.Guard(task))
 	return true
 }
 
@@ -558,6 +559,8 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 			abortCtx, stopAbort := context.WithCancel(context.Background())
 			abandoned := make(chan struct{})
 			go func() {
+				defer crash.Recover()
+
 				defer close(abandoned)
 				select {
 				case <-inputEnded:
@@ -609,6 +612,8 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 			settleWatcherDone := make(chan struct{})
 			defer func() { stopSettle(); <-settleWatcherDone }()
 			go func() {
+				defer crash.Recover()
+
 				defer close(settleWatcherDone)
 				select {
 				case <-rpcUI.PendingRequest():
@@ -646,7 +651,7 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 	// Registered after the Wait: it runs before it and before finish, on every return and on a panic, so a mode that ends before its first bind does not leave a parked shutdown task waiting.
 	defer markBound()
 	shutdownGate.bind(
-		func(fn func()) { shutdownTasks.Go(fn) },
+		func(fn func()) { shutdownTasks.Go(crash.Guard(fn)) },
 		responses.Macrotask,
 		func() bool { return sess().IsIdle() },
 		func() bool {
@@ -658,7 +663,7 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 			}
 		},
 		func() {
-			shutdownTasks.Go(shutdown.requested)
+			shutdownTasks.Go(crash.Guard(shutdown.requested))
 			// The next stdin batch begins after the extensions' session_shutdown handlers were invoked, as Pi's shutdown() reaches them synchronously.
 			select {
 			case <-shutdownInvoked:
@@ -740,6 +745,8 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 	goCommand := func(turn *rpcResponseTurn, work func()) {
 		end := host.turns.Command()
 		commandWG.Go(func() {
+			defer crash.Recover()
+
 			work()
 			<-turn.Idle()
 			end()
@@ -1017,6 +1024,8 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 	// before stdin ended.
 	loopIdle := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		var budget *time.Timer
 		err := rpcclient.ReadJSONLBatches(transport.in, func(lines [][]byte) bool {
 			select {
@@ -1070,7 +1079,11 @@ func serveRPCMode(ctx context.Context, rt *coding.Runtime, options rpcModeOption
 		}
 		// pig divergence (D146): a replacement requested before stdin ended finishes and answers first.
 		replacementsDone := make(chan struct{})
-		go func() { replacementWG.Wait(); close(replacementsDone) }()
+		go func() {
+			defer crash.Recover()
+			replacementWG.Wait()
+			close(replacementsDone)
+		}()
 		select {
 		case <-replacementsDone:
 		case <-rpcUI.PendingRequest():
@@ -1496,6 +1509,8 @@ commandLoop:
 			bashWG.Add(1)
 			shutdownGate.Begin()
 			go func(id rpcRequestID, command string, excludeFromContext *bool) {
+				defer crash.Recover()
+
 				defer shutdownGate.End()
 				defer bashWG.Done()
 				// Upstream rpc-mode awaits emitUserBash first: a result override is

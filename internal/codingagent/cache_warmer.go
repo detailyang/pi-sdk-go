@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
 
@@ -384,7 +385,7 @@ func (w *CacheWarmer) scheduleLocked(run *cacheWarmingRun) {
 	// refresh is likely a full-price cache write, not a cache warm.
 	run.refreshDeadlineAt = run.nextWarmAt + int64(math.Floor((run.ttlMs-run.delayMs)/2))
 	w.tasks.Add(1)
-	run.timer = time.AfterFunc(time.Duration(max(0, run.nextWarmAt-now))*time.Millisecond, func() {
+	run.timer = crash.AfterFunc(time.Duration(max(0, run.nextWarmAt-now))*time.Millisecond, func() {
 		defer w.tasks.Done()
 		// pig additive (D102): a panic outside the request upstream catches reaches the interactive uncaught handler, as
 		// upstream's floating refresh promise reaches uncaughtException.

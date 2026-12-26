@@ -28,6 +28,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/coding/uiview"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
 
@@ -297,7 +298,7 @@ func (c *Carrier) attach(id json.RawMessage, raw []byte, reply Reply) {
 	c.mu.Lock()
 	c.att = a
 	c.mu.Unlock()
-	c.work.Go(a.pump)
+	c.work.Go(crash.Guard(a.pump))
 	reply(success(id, CommandAttach, a.resyncData(rs)), a.release)
 }
 
@@ -421,6 +422,8 @@ func (c *Carrier) intent(id json.RawMessage, raw []byte, reply Reply) {
 	}
 	c.mu.Unlock()
 	c.work.Go(func() {
+		defer crash.Recover()
+
 		res := a.host.InvokeViewIntentFrom(ctx, a.t, cmd.Plugin, *cmd.Mount, cmd.NodeKey, cmd.Intent, cmd.Arg)
 		if key != "" {
 			c.mu.Lock()

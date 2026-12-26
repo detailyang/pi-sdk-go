@@ -21,6 +21,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/internal/codexwsobserve"
 	"github.com/Pi-in-Go/PiG/internal/coding/pigidentity"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 	"github.com/Pi-in-Go/PiG/internal/tlsdistrust"
 )
@@ -263,12 +264,13 @@ func recordCodexWebSocketFailure(sessionID string, failure error) {
 	if sessionID == "" || failure == nil {
 		return
 	}
+	message := failure.Error()
 	codexWebSocketSessions.mu.Lock()
 	stats := codexDebugStatsLocked(sessionID)
 	codexWebSocketSessions.fallback[sessionID] = true
 	stats.WebSocketFailures++
 	stats.WebSocketFallbackActive = true
-	stats.LastWebSocketError = failure.Error()
+	stats.LastWebSocketError = message
 	codexWebSocketSessions.mu.Unlock()
 	codexwsobserve.Notify(sessionID)
 }
@@ -427,7 +429,8 @@ func acquireCodexWebSocket(ctx context.Context, endpoint string, headers http.He
 	var connectionMu sync.Mutex
 	var dialingConnection net.Conn
 	dialer := websocket.Dialer{Proxy: proxyFromEnvironment, HandshakeTimeout: connectTimeout, TLSClientConfig: codexWebSocketTLSConfig()}
-	dialer.NetDialContext = func(dialCtx context.Context, network, address string) (net.Conn, error) {
+	dialer.NetDialContext = func(dialCtx context.Context, network, address string) (_ net.Conn, err error) {
+		defer crash.Catch(&err) // pig additive (D671)
 		connection, dialErr := (&net.Dialer{}).DialContext(dialCtx, network, address)
 		connectionMu.Lock()
 		dialingConnection = connection
@@ -437,7 +440,7 @@ func acquireCodexWebSocket(ctx context.Context, endpoint string, headers http.He
 		connectionMu.Unlock()
 		return connection, dialErr
 	}
-	stopAbort := context.AfterFunc(ctx, func() {
+	stopAbort := crash.ContextAfterFunc(ctx, func() {
 		connectionMu.Lock()
 		if dialingConnection != nil {
 			_ = dialingConnection.SetDeadline(time.Now())
@@ -512,7 +515,7 @@ func (acquired *acquiredCodexWebSocket) release(keep bool) {
 	entry := acquired.entry
 	sessionID := acquired.sessionID
 	accountID := acquired.accountID
-	entry.idleTimer = time.AfterFunc(codexWebSocketCacheTTL, func() {
+	entry.idleTimer = crash.AfterFunc(codexWebSocketCacheTTL, func() {
 		codexWebSocketSessions.mu.Lock()
 		accounts := codexWebSocketSessions.sessions[sessionID]
 		if accounts[accountID] == entry && !entry.busy {
@@ -535,7 +538,7 @@ func readCodexWebSocket(ctx context.Context, connection *websocket.Conn, timeout
 		deadline = time.Now().Add(timeout)
 	}
 	_ = connection.SetReadDeadline(deadline)
-	stopAbort := context.AfterFunc(ctx, func() {
+	stopAbort := crash.ContextAfterFunc(ctx, func() {
 		_ = connection.SetReadDeadline(time.Now())
 	})
 	messageType, data, err := connection.ReadMessage()
@@ -797,38 +800,40 @@ func (p *openAIResponsesProvider) startCodexWebSocketAttempt(ctx context.Context
 	}
 
 	if cacheSessionID != "" {
-		codexWebSocketSessions.mu.Lock()
-		stats := codexDebugStatsLocked(cacheSessionID)
-		stats.Requests++
-		if acquired.reused {
-			stats.ConnectionsReused++
-		} else {
-			stats.ConnectionsCreated++
-		}
-		if useCachedContext {
-			stats.CachedContextRequests++
-		}
-		if store, _ := request.member("store"); string(store) == "true" {
-			stats.StoreTrueRequests++
-		}
-		inputItems, previous := len(request.input), ""
-		if delta != nil {
-			inputItems, previous = delta.count, delta.previousResponseID
-		} else if raw, ok := request.member("previous_response_id"); ok {
-			_ = json.Unmarshal(raw, &previous)
-		}
-		stats.LastInputItems = inputItems
-		if previous != "" {
-			stats.DeltaRequests++
-			count := inputItems
-			stats.LastDeltaInputItems = &count
-			stats.LastPreviousResponseId = previous
-		} else {
-			stats.FullContextRequests++
-			stats.LastDeltaInputItems = nil
-			stats.LastPreviousResponseId = ""
-		}
-		codexWebSocketSessions.mu.Unlock()
+		func() {
+			codexWebSocketSessions.mu.Lock()
+			defer codexWebSocketSessions.mu.Unlock()
+			stats := codexDebugStatsLocked(cacheSessionID)
+			stats.Requests++
+			if acquired.reused {
+				stats.ConnectionsReused++
+			} else {
+				stats.ConnectionsCreated++
+			}
+			if useCachedContext {
+				stats.CachedContextRequests++
+			}
+			if store, _ := request.member("store"); string(store) == "true" {
+				stats.StoreTrueRequests++
+			}
+			inputItems, previous := len(request.input), ""
+			if delta != nil {
+				inputItems, previous = delta.count, delta.previousResponseID
+			} else if raw, ok := request.member("previous_response_id"); ok {
+				_ = json.Unmarshal(raw, &previous)
+			}
+			stats.LastInputItems = inputItems
+			if previous != "" {
+				stats.DeltaRequests++
+				count := inputItems
+				stats.LastDeltaInputItems = &count
+				stats.LastPreviousResponseId = previous
+			} else {
+				stats.FullContextRequests++
+				stats.LastDeltaInputItems = nil
+				stats.LastPreviousResponseId = ""
+			}
+		}()
 		codexwsobserve.Notify(cacheSessionID)
 	}
 
@@ -869,7 +874,10 @@ func (p *openAIResponsesProvider) startCodexWebSocketAttempt(ctx context.Context
 	}
 	if err != nil && websocketStarted {
 		// An aborted request ends the same way (consumeCodexWebSocket does not call a cancelled context a transport failure).
-		go p.consumeCodexWebSocket(ctx, acquired, nil, err, request, len(body), grammarProps, useCachedContext, builder, opts)
+		go func() {
+			defer crash.Recover()
+			p.consumeCodexWebSocket(ctx, acquired, nil, err, request, len(body), grammarProps, useCachedContext, builder, opts)
+		}()
 		return builder.stream, nil, nil
 	}
 	if err != nil {
@@ -916,7 +924,10 @@ func (p *openAIResponsesProvider) startCodexWebSocketAttempt(ctx context.Context
 		return nil, eventErr, nil
 	}
 
-	go p.consumeCodexWebSocket(ctx, acquired, first, nil, request, len(body), grammarProps, useCachedContext, builder, opts)
+	go func() {
+		defer crash.Recover()
+		p.consumeCodexWebSocket(ctx, acquired, first, nil, request, len(body), grammarProps, useCachedContext, builder, opts)
+	}()
 	return builder.stream, nil, nil
 }
 
@@ -943,9 +954,11 @@ func (p *openAIResponsesProvider) consumeCodexWebSocket(ctx context.Context, acq
 	// normalized (openai-codex-responses.ts:749-751), so the feeder holds each frame's observation until the parser has finished the frame before it.
 	pull := make(chan struct{}, 1)
 	go func() {
+		defer crash.Recover()
+
 		defer close(feedDone)
 		defer func() { _ = writer.Close() }()
-		stopCancel := context.AfterFunc(ctx, func() {
+		stopCancel := crash.ContextAfterFunc(ctx, func() {
 			closeCodexWebSocket(acquired.connection, "aborted")
 		})
 		defer stopCancel()

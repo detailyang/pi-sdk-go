@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/ecmascript"
 	"github.com/Pi-in-Go/PiG/internal/jsonstringify"
 	"github.com/Pi-in-Go/PiG/internal/jsonwire"
@@ -119,7 +120,7 @@ func (e *execution) run(ctx context.Context) Result {
 	if ctx.Err() != nil {
 		e.finish(&Error{Kind: ErrorAborted, Message: abortMessage(ctx)}, nil, StoreWrites{})
 	} else {
-		stop := context.AfterFunc(ctx, func() {
+		stop := crash.ContextAfterFunc(ctx, func() {
 			e.finishBetweenTurns(&Error{Kind: ErrorAborted, Message: abortMessage(ctx)})
 		})
 		e.mu.Lock()
@@ -191,7 +192,7 @@ func (e *execution) launch() {
 	// execution.ts sends the queued replies at once, before any later reply. A post here may wait until the VM takes the
 	// reply, so they are sent off the goroutine that stops the channel: a VM that never takes them still meets its deadline.
 	if flushing {
-		e.calls.Go(e.flush)
+		e.calls.Go(crash.Guard(e.flush))
 	}
 }
 
@@ -234,7 +235,7 @@ func (e *execution) startDeadline() {
 	if !math.IsInf(e.timeoutMs, 0) && !math.IsNaN(e.timeoutMs) {
 		timeout := time.Duration(min(e.timeoutMs*float64(time.Millisecond), float64(math.MaxInt64)))
 		e.mu.Lock()
-		e.timer = time.AfterFunc(timeout, func() {
+		e.timer = crash.AfterFunc(timeout, func() {
 			e.finishBetweenTurns(&Error{Kind: ErrorTimeout, Message: timeoutMessage(e.timeoutMs)})
 		})
 		e.mu.Unlock()
@@ -528,6 +529,8 @@ func (e *execution) startCall(id int, isTool bool, name, args string, argsDefine
 	// e.calls counts the call before the lock that checked finished is released: finish takes that lock before run's Wait, so Wait
 	// either waits for this call or the call found the execution finished and started nothing.
 	e.calls.Go(func() {
+		defer crash.Recover()
+
 		defer cancel()
 		defer mark()
 		reply := callResult{id: id}

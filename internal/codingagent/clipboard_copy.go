@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 	"github.com/Pi-in-Go/PiG/tui"
@@ -100,12 +101,16 @@ func runClipboardCommandContext(parent context.Context, name string, args []stri
 		outputDone <- nil
 		input := jsstring.ToUTF8(*options.input)
 		streams.Go(func() {
+			defer crash.Recover()
+
 			// A writer may exit before consuming all input.
 			_, _ = parentEnd.Write(input)
 			_ = parentEnd.Close()
 		})
 	} else {
 		streams.Go(func() {
+			defer crash.Recover()
+
 			_, err := io.Copy(&limitedWriter{w: &output, remaining: maxBytes, cancel: cancel}, parentEnd)
 			outputDone <- err
 		})

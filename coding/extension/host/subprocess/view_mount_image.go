@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
+
 	"github.com/Pi-in-Go/PiG/tui"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -248,7 +250,7 @@ func (m *MountImages) prepare(img *viewImage, png bool, half mountHalf, waiter f
 	if m.Go != nil {
 		m.Go(work)
 	} else {
-		m.workers.Go(work)
+		m.workers.Go(crash.Guard(work))
 	}
 	return d, nil, "", false
 }

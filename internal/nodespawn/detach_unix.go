@@ -5,6 +5,8 @@ package nodespawn
 import (
 	"os/exec"
 	"syscall"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // DetachFromTerminal starts cmd in a new session, which has no controlling
@@ -18,7 +20,8 @@ func DetachFromTerminal(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.Setsid = true
-	cmd.Cancel = func() error {
+	cmd.Cancel = func() (err error) {
+		defer crash.Catch(&err) // pig additive (D671): os/exec calls it on a goroutine of its own
 		if cmd.Process == nil {
 			return nil
 		}

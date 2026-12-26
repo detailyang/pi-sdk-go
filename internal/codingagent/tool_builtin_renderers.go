@@ -22,6 +22,7 @@ import (
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -124,7 +125,7 @@ func (state *builtInRenderState) goTask(task func()) {
 		state.spawn(task)
 		return
 	}
-	state.tasks.Go(task)
+	state.tasks.Go(crash.Guard(task))
 }
 
 func builtInState(context extension.ToolRenderContext) *builtInRenderState {
@@ -377,6 +378,8 @@ func toolTimerText(context extension.ToolRenderContext, isPartial bool) (string,
 		}
 		invalidate := context.Invalidate
 		state.tasks.Go(func() {
+			defer crash.Recover()
+
 			ticker := time.NewTicker(shellElapsedTickEvery)
 			defer ticker.Stop()
 			for {
@@ -982,6 +985,8 @@ func editRenderCall(args json.RawMessage, _ extension.Theme, context extension.T
 		state.editPending = true
 		cwd, invalidate := context.Cwd, context.Invalidate
 		state.tasks.Go(func() {
+			defer crash.Recover()
+
 			state.mu.Lock()
 			cancelled := state.closed || (state.lifetime != nil && state.lifetime.Err() != nil)
 			state.mu.Unlock()

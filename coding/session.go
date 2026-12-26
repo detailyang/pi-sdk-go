@@ -30,6 +30,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/codingagent/compaction"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
 	"github.com/Pi-in-Go/PiG/internal/compactprogress"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/imageprocessing"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
@@ -835,7 +836,10 @@ func NewSession(svcs *AgentSessionServices, opts SessionOptions) (*Session, erro
 	sess.refreshContext()
 	sess.installCacheWarmer(inner, opts.CacheWarmer)
 	//portlint:allow asyncorder forwardAgentEvents is the Session's event executor: rawEvents is a FIFO and the ordering point, as agent.subscribe(_handleAgentEvent) (agent-session.ts:546, 1164) runs its listeners in emission order; it ends by closing events once the Session closes
-	go sess.forwardAgentEvents()
+	go func() { //portlint:allow golifetime forwardAgentEvents returns when the Session closes its event queue, and closes events on the way out
+		defer crash.Recover()
+		sess.forwardAgentEvents()
+	}()
 	constructed = sess
 	return sess, nil
 }
@@ -1355,7 +1359,7 @@ func (s *Session) SetModelOnMain(ctx context.Context, m *ai.Model, options Model
 func (s *Session) notificationContext(ctx context.Context) (context.Context, func()) {
 	lifetime := s.backgroundContext()
 	merged, cancel := context.WithCancelCause(ctx)
-	stop := context.AfterFunc(lifetime, func() { cancel(context.Cause(lifetime)) })
+	stop := crash.ContextAfterFunc(lifetime, func() { cancel(context.Cause(lifetime)) })
 	return merged, func() {
 		stop()
 		cancel(nil)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -281,6 +282,8 @@ func (m *InteractiveMode) releaseSwitchHeap() {
 		return
 	}
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		defer m.switchHeapRelease.Store(false)
 		releaseStartupHeap()
 	})

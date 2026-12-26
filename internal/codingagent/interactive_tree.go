@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -20,6 +21,8 @@ func (m *InteractiveMode) copySelectedTreeMessage(text *string) {
 		ctx = m.runCtx
 	}
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		if ctx != nil && ctx.Err() != nil {
 			return
 		}
@@ -72,7 +75,7 @@ func (m *InteractiveMode) navigateTree(ctx context.Context, targetID string, sum
 	defer cancel()
 	flushCtx := ctx
 	if m.runCtx != nil {
-		stop := context.AfterFunc(m.runCtx, cancel)
+		stop := crash.ContextAfterFunc(m.runCtx, cancel)
 		defer stop()
 		flushCtx = m.runCtx
 	}
@@ -106,6 +109,8 @@ func (m *InteractiveMode) navigateTree(ctx context.Context, targetID string, sum
 	session, showCacheMisses := m.currentSession(), m.notices().CacheMisses
 	done := make(chan navigationResult, 1)
 	go func() {
+		defer crash.Recover()
+
 		result, err := handle.NavigateTreeHandle(navCtx, targetID, NavigateTreeOptions{Summarize: summarize, CustomInstructions: customInstructions})
 		var entries []SessionEntry
 		if err == nil && !result.Cancelled && !result.Aborted {

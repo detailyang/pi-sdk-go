@@ -21,6 +21,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
 	"github.com/Pi-in-Go/PiG/internal/sessionentry"
@@ -608,7 +609,16 @@ func sessionPersistenceError(err error, operation, path string) error {
 
 // appendSessionLine appends a single JSONL record, creating the file if it does not exist (a resumed session always already exists), and
 // returns the file offset after the record, -1 when it is unknown.
-func appendSessionLine(path string, raw []byte) (int64, error) {
+func appendSessionLine(path string, raw []byte) (off int64, err error) {
+	off = -1
+	err = crash.Write(func() error { // pig additive (D671): not after the session was given up on
+		off, err = appendSessionRecord(path, raw)
+		return err
+	})
+	return off, err
+}
+
+func appendSessionRecord(path string, raw []byte) (int64, error) {
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return -1, sessionPersistenceError(err, "open", path)
@@ -655,6 +665,10 @@ func writeSessionFile(path string, lines [][]byte, mode int) error {
 // writeSessionRecords opens path as writeSessionFile does and passes fill an emit that writes one record, the concatenation of its parts, and
 // its newline through a buffer of bufferSize bytes. fill's error ends the write and is returned as it is; the file stays as written so far.
 func writeSessionRecords(path string, mode, bufferSize int, fill func(emit func(parts ...[]byte) error) error) error {
+	return crash.Write(func() error { return writeSessionRecordsNow(path, mode, bufferSize, fill) }) // pig additive (D671): not after the session was given up on
+}
+
+func writeSessionRecordsNow(path string, mode, bufferSize int, fill func(emit func(parts ...[]byte) error) error) error {
 	// Session directories are created when the first session file is written, not when SessionManager is constructed (Pi 9063e9d1f0, #12702).
 	if dir := filepath.Dir(path); dir != "" && dir != "." {
 		if err := MkdirSessionDir(dir); err != nil {

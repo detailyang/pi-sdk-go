@@ -11,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/terminalquestion"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -82,6 +83,8 @@ func readSecret(ctx context.Context, input *os.File, output io.Writer, message s
 		_, _ = io.WriteString(output, "\n")
 	}
 	go func() {
+		defer crash.Recover()
+
 		var entry secretEntry
 		buf := make([]byte, 4096)
 		for {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
@@ -934,6 +935,8 @@ func classifyModels(ctx context.Context, client *LlamaClient, selectable []Llama
 			continue
 		}
 		group.Go(func() {
+			defer crash.Recover()
+
 			props, err := client.Props(groupCtx, entry.Model.ID)
 			if err != nil {
 				once.Do(func() { firstErr = err; cancel(err) })

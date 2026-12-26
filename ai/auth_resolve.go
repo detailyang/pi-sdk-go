@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
 
@@ -375,7 +376,7 @@ var oauthRefreshWork sync.WaitGroup
 type oauthRefreshStarter func(run func()) bool
 
 func startOAuthRefreshWork(run func()) bool {
-	oauthRefreshWork.Go(run)
+	oauthRefreshWork.Go(crash.Guard(run))
 	return true
 }
 
@@ -442,7 +443,7 @@ func RefreshStoredOAuth(ctx context.Context, credentials CredentialStore, provid
 func ModifyCredentialDetached(ctx context.Context, credentials CredentialStore, providerID string, fn func(current *Credential) (*Credential, error)) (*Credential, error) {
 	lockWait, cancelLockWait := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer cancelLockWait(nil)
-	stopLockWait := context.AfterFunc(ctx, func() { cancelLockWait(context.Cause(ctx)) })
+	stopLockWait := crash.ContextAfterFunc(ctx, func() { cancelLockWait(context.Cause(ctx)) })
 	defer stopLockWait()
 	return credentials.Modify(lockWait, providerID, func(current *Credential) (*Credential, error) {
 		stopLockWait()
@@ -468,7 +469,7 @@ func refreshOAuthWithTimeout(ctx context.Context, oauth *OAuthAuth, credential C
 func DetachedRefreshContext(ctx context.Context) context.Context {
 	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultOAuthRefreshTimeout)
 	// Cleanup follows the timeout; refresh return and Context-wrapper collection are not cancellation events.
-	context.AfterFunc(refreshCtx, cancel)
+	crash.ContextAfterFunc(refreshCtx, cancel)
 	return WithOAuthRefreshTimeout(refreshCtx, defaultOAuthRefreshTimeout)
 }
 

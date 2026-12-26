@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/linkerexec"
 )
@@ -119,9 +120,20 @@ func (c *RpcClient) Start() error {
 	c.process = proc
 	c.startWriter(proc)
 	c.readers.Add(2)
-	go func() { defer c.readers.Done(); c.collectStderr(proc, stderr) }()
-	go func() { defer c.readers.Done(); c.readStdout(proc, stdout) }()
-	go c.awaitExit(proc)
+	go func() {
+		defer crash.Recover()
+		defer c.readers.Done()
+		c.collectStderr(proc, stderr)
+	}()
+	go func() {
+		defer crash.Recover()
+		defer c.readers.Done()
+		c.readStdout(proc, stdout)
+	}()
+	go func() { //portlint:allow golifetime awaitExit returns when the agent process exits, which Stop forces
+		defer crash.Recover()
+		c.awaitExit(proc)
+	}()
 	c.mu.Unlock()
 
 	settle := time.NewTimer(startSettleDelay)
@@ -241,6 +253,8 @@ func newAgentProcess(cmd *exec.Cmd, stdin io.WriteCloser, stdout, stderr io.Read
 
 func (c *RpcClient) startWriter(proc *agentProcess) {
 	c.writers.Go(func() {
+		defer crash.Recover()
+
 		for {
 			request, ok, stopped := proc.nextWrite()
 			if stopped {

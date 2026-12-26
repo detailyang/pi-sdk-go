@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"math"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Run is a running Sandbox.Start execution.
@@ -106,6 +108,8 @@ func (s *Sandbox) Start(ctx context.Context, code string, options RunOptions) (*
 	s.mu.Unlock()
 	//portlint:allow asyncorder execution.ts:530 start returns the CodemodeRun at once and the script runs on; Run.Result waits on exited, and calls and results are ordered by seq
 	go func() {
+		defer crash.Recover()
+
 		e.run(ctx)
 		s.mu.Lock()
 		delete(s.running, e)

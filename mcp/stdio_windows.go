@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 )
 
@@ -87,5 +88,8 @@ func killProcessTree(cmd *exec.Cmd, exited <-chan struct{}, _ bool) {
 	nodespawn.HideWindow(kill, nodespawn.Ignore, nodespawn.Ignore, nodespawn.Ignore)
 	_ = kill.Start()
 	//portlint:allow golifetime reaps taskkill; it returns when taskkill exits
-	go func() { _ = kill.Wait() }()
+	go func() {
+		defer crash.Recover()
+		_ = kill.Wait()
+	}()
 }

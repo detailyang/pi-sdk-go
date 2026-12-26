@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Grace mirrors upstream EXIT_STDIO_GRACE_MS.
@@ -103,12 +105,16 @@ func Start(files []*os.File, onData func(index int, chunk []byte), hooks *Hooks)
 	var readers sync.WaitGroup
 	for index, file := range files {
 		readers.Go(func() {
+			defer crash.Recover()
+
 			p.read(index, file)
 			p.stopped[index].Store(true)
 			p.handOff(index)
 		})
 	}
 	go func() {
+		defer crash.Recover()
+
 		readers.Wait()
 		close(p.done)
 	}()

@@ -3,6 +3,8 @@ package ai
 import (
 	"runtime"
 	"weak"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Ports packages/ai/src/utils/event-stream.ts (the partial and final message references EventStream.push and end publish).
@@ -56,7 +58,7 @@ func (stream *AssistantMessageEventStream) publishPartialLocked(message *Assista
 	publication := stream.publications[key]
 	if publication == nil {
 		publication = &assistantMessagePublication{}
-		publication.cleanup = runtime.AddCleanup(message, cleanupAssistantPublication, assistantPublicationCleanup{stream: weak.Make(stream), message: key})
+		publication.cleanup = runtime.AddCleanup(message, crash.Cleanup(cleanupAssistantPublication), assistantPublicationCleanup{stream: weak.Make(stream), message: key})
 		stream.publications[key] = publication
 	}
 	cell := publication.cell.Value()

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // modelTaskOwner separates public Promise settlement from the lifetime of its remaining work. Services owns the registry and closes this one task group.
@@ -86,7 +87,7 @@ func (owner *modelTaskOwner) context(parent context.Context) context.Context {
 			ctx, cancel := context.WithCancel(cancellationOnlyContext{Context: parent, values: context.WithoutCancel(parent)})
 			binding = &modelTaskBinding{Context: ctx, owner: owner, cancel: cancel}
 			owner.bindings[key] = binding
-			context.AfterFunc(ctx, func() {
+			crash.ContextAfterFunc(ctx, func() {
 				owner.mu.Lock()
 				if owner.bindings[key] == binding {
 					delete(owner.bindings, key)
@@ -105,7 +106,10 @@ func (owner *modelTaskOwner) start(ctx context.Context, work func(context.Contex
 	if owner.closed {
 		return false
 	}
-	owner.work.Go(func() { work(ctx) })
+	owner.work.Go(func() {
+		defer crash.Recover()
+		work(ctx)
+	})
 	return true
 }
 
@@ -118,7 +122,10 @@ func (owner *modelTaskOwner) startAll(ctx context.Context, tasks []func(context.
 		return false
 	}
 	for _, task := range tasks {
-		owner.work.Go(func() { results <- task(ctx) })
+		owner.work.Go(func() {
+			defer crash.Recover()
+			results <- task(ctx)
+		})
 	}
 	return true
 }

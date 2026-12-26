@@ -60,6 +60,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/prompts"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/timings"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	_ "github.com/Pi-in-Go/PiG/internal/memprofrate" // pig additive (D627): its init turns heap-profile sampling off
 	"github.com/Pi-in-Go/PiG/internal/nativeplatform"
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
@@ -202,6 +203,8 @@ func readPipedStdin(ctx context.Context) (string, error) {
 	}
 	read := make(chan string, 1)
 	go func() {
+		defer crash.Recover()
+
 		data, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			read <- ""
@@ -1021,6 +1024,8 @@ func Main(cliArgs []string, options *MainOptions) {
 	}
 	defer signal.Stop(sigCh)
 	go func() {
+		defer crash.Recover()
+
 		noteTerminationSignal(<-sigCh)
 		// Give extensions their cleanup event before cancelling: the root
 		// context owns the extension subprocesses, so cancelling it kills the

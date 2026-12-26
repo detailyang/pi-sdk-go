@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/coding/piglogin"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -72,6 +73,8 @@ func (m *InteractiveMode) playEgg3d(build egg3dFactory) bool {
 	ui := m.tuiInst
 	results := ui.QueryTerminalColors(tui.TerminalColorQueryOptions{TimeoutMs: logoTerminalColorQueryTimeout})
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		var result tui.TerminalColorsResult
 		select {
 		case result = <-results:

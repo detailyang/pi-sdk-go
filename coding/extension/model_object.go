@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
+
 	"github.com/Pi-in-Go/PiG/ai"
 )
 
@@ -126,7 +128,7 @@ func MarshalModelObjects[M ai.AnyModel](models []M) ([]byte, error) {
 	workers := modelObjectWorkers(len(models), runtime.GOMAXPROCS(0))
 	var group sync.WaitGroup
 	for range workers - 1 {
-		group.Go(convert)
+		group.Go(crash.Guard(convert))
 	}
 	convert()
 	group.Wait()

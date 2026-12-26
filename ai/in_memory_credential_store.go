@@ -6,6 +6,8 @@ import (
 	"context"
 	"slices"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // InMemoryCredentialStore stores literal credentials and serializes mutations per provider. Unlike app AuthStorage, it does not evaluate configuration expressions.
@@ -60,6 +62,8 @@ func (s *InMemoryCredentialStore) enqueue(ctx context.Context, providerID string
 	s.mu.Unlock()
 	result := make(chan credentialMutationResult, 1)
 	s.operations.Go(func() {
+		defer crash.Recover()
+
 		defer func() {
 			s.mu.Lock()
 			if s.chains[providerID] == done {

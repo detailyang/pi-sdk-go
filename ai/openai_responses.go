@@ -26,6 +26,7 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 
 	"github.com/Pi-in-Go/PiG/internal/coding/pigidentity"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonstringify"
 	"github.com/Pi-in-Go/PiG/internal/jsonwire"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
@@ -1940,7 +1941,10 @@ func (p *openAIResponsesProvider) Stream(ctx context.Context, transcript Transcr
 	builder.abort = abort
 	httpReq = httpReq.WithContext(requestContext)
 	//portlint:allow asyncorder Pi's stream() starts a detached async IIFE and returns the stream (openai-responses.ts:164, :272); the stream owns this goroutine, which sends the request and runs the body pipeline as a turn of the stream's continuation executor (responseTurn in streamResponse), the ordering point with the consumer; coding's TestRPC33ObservationMatrix holds every observation of an immediate, delayed or held consumer of this API to Pi's, TestAzureResponsesTickOrder the ticks of the Azure rows
-	go builder.runResponse(func() error { return p.streamResponse(ctx, httpReq, opts, builder, grammarProps) })
+	go func() {
+		defer crash.Recover()
+		builder.runResponse(func() error { return p.streamResponse(ctx, httpReq, opts, builder, grammarProps) })
+	}()
 	return builder.stream, nil
 }
 
@@ -2013,7 +2017,7 @@ func (p *openAIResponsesProvider) streamResponse(ctx context.Context, httpReq *h
 		}
 		if p.cfg.Codex {
 			if _, observed := resp.Body.(*observedResponseBody); !observed {
-				stopAbort := context.AfterFunc(ctx, closeBody)
+				stopAbort := crash.ContextAfterFunc(ctx, closeBody)
 				defer stopAbort()
 			}
 			// fetch() resolves and `await options?.onResponse?.()` returns before start (openai-codex-responses.ts:400-414,471-473).
@@ -2027,7 +2031,7 @@ func (p *openAIResponsesProvider) streamResponse(ctx context.Context, httpReq *h
 			return nil
 		}
 		if !builder.managed {
-			stopAbort := context.AfterFunc(ctx, closeBody)
+			stopAbort := crash.ContextAfterFunc(ctx, closeBody)
 			defer stopAbort()
 		}
 		bodyReader := io.Reader(resp.Body)

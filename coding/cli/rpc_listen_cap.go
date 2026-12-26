@@ -6,6 +6,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // pig additive (D232): listenMaxConnections bounds the connections a --listen server holds at once: each one builds a full session, and with the isolated default its own extension processes, so an unbounded count is bounded only by memory and descriptors. A connection still waiting for the build lock counts.
@@ -43,6 +45,8 @@ func (a *listenAdmission) serve(wg *sync.WaitGroup, conn net.Conn, handle func()
 	a.live++
 	a.mu.Unlock()
 	wg.Go(func() {
+		defer crash.Recover()
+
 		defer a.release()
 		defer func() { _ = conn.Close() }()
 		handle()

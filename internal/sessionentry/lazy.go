@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/procpolicy"
 )
 
@@ -247,7 +248,10 @@ func MaterializeAllContext(ctx context.Context, entries []SessionEntry) ([]Sessi
 	} else {
 		var wg sync.WaitGroup
 		for w := range workers {
-			wg.Go(func() { decode(w*len(entries)/workers, (w+1)*len(entries)/workers) })
+			wg.Go(func() {
+				defer crash.Recover()
+				decode(w*len(entries)/workers, (w+1)*len(entries)/workers)
+			})
 		}
 		wg.Wait()
 	}

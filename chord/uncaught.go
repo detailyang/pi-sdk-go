@@ -3,7 +3,10 @@ package chord
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 	"sync/atomic"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // AggregateError is JavaScript's AggregateError(errors, message): Error() is the message alone and the causes are
@@ -32,8 +35,14 @@ var exitOnUncaught = func(err error) {
 
 func init() {
 	report := func(err error) {
+		if crash.Report(err, debug.Stack()) { // pig additive (D671): in an embedding program only the session ends
+			return
+		}
 		//portlint:allow golifetime the goroutine ends the process, as an uncaught throw does; nothing outlives it
-		go exitOnUncaught(err) //portlint:allow asyncorder the uncaught throw comes after the reporting call and ends the process; nothing is ordered after it
+		go func() {
+			defer crash.Recover()
+			exitOnUncaught(err)
+		}() //portlint:allow asyncorder the uncaught throw comes after the reporting call and ends the process; nothing is ordered after it
 	}
 	uncaughtReporter.Store(&report)
 }

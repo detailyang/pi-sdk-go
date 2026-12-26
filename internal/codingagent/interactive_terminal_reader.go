@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -76,6 +77,8 @@ func (r *interactiveTerminalReader) resume() {
 	previous, done := r.done, make(chan struct{})
 	r.done = done
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		if previous != nil {
 			<-previous

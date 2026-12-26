@@ -8,6 +8,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Output guard for non-TTY contexts.
@@ -63,6 +65,8 @@ func TakeOverStdout() error {
 		copyDone:       make(chan struct{}),
 	}
 	go func() {
+		defer crash.Recover()
+
 		// Verbatim copy. Output-guard does NOT strip ANSI: that's
 		// upstream's contract too: the guard's job is *isolation*
 		// (stdout vs stderr), not sanitization. Subagent transcript

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
 
@@ -50,7 +51,7 @@ const userMessageSelectorEmptyCancelDelay = 100 * time.Millisecond
 // no messages, onCancel runs once after 100ms on a timer goroutine (user-message-selector.ts:146-148), so it must be safe to
 // call from there.
 func NewUserMessageSelectorComponent(messages []UserMessageItem, onSelect func(entryID string), onCancel func(), initialSelectedID string) *UserMessageSelectorComponent {
-	return newUserMessageSelectorComponent(messages, onSelect, onCancel, initialSelectedID, func(d time.Duration, f func()) { time.AfterFunc(d, f) })
+	return newUserMessageSelectorComponent(messages, onSelect, onCancel, initialSelectedID, func(d time.Duration, f func()) { crash.AfterFunc(d, f) })
 }
 
 // newUserMessageSelectorComponent is NewUserMessageSelectorComponent with the scheduler of the empty-list auto-cancel supplied, so a test

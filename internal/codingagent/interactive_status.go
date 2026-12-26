@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -237,6 +238,8 @@ func (m *InteractiveMode) showRetryStatusIndicator(attempt, maxAttempts, delayMs
 		done = m.runCtx.Done()
 	}
 	go func() {
+		defer crash.Recover()
+
 		defer close(stopped)
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()

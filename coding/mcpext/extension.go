@@ -16,6 +16,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/handleryield"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
@@ -589,6 +590,8 @@ func (e *Extension) declarePending(s *server, attempt <-chan struct{}) {
 	ready, settle := extension.NewPendingNamespaceReady()
 	e.host.RegisterPendingNamespace(serverNamespace(entry, ""), ready)
 	e.background.Go(func() {
+		defer crash.Recover()
+
 		<-attempt
 		conn := s.connection.Load()
 		if conn != nil {
@@ -951,6 +954,8 @@ func (e *Extension) reconnectSignedIn(ctx EventContext) {
 			e.declarePendingReconnect(s, done)
 		}
 		wg.Go(func() {
+			defer crash.Recover()
+
 			defer close(done)
 			_ = connection.Reconnect(context.Background()) //portlint:allow ctxbackground background reconnect runs out-of-band after sign-in
 		})
@@ -1059,6 +1064,8 @@ func (e *Extension) startConnection(ctx EventContext, s *server, after <-chan st
 	// is registered before ready can be closed and settled.
 	e.declarePending(s, ready)
 	e.background.Go(func() {
+		defer crash.Recover()
+
 		defer close(ready)
 		if after != nil {
 			<-after
@@ -1332,7 +1339,7 @@ func (e *Extension) SignIn(ctx context.Context, name string, prompt McpSignInPro
 	// The sign-in stops with the session as well as with ctx.
 	signal, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer context.AfterFunc(session, cancel)()
+	defer crash.ContextAfterFunc(session, cancel)()
 	exit := e.background.enter()
 	err = SignInMcpServer(signal, SignInOptions{
 		ServerURL: url, Store: store, Settings: settings, Challenge: connection.Challenge(), Prompt: prompt, AppName: e.options.ClientName,
@@ -1456,6 +1463,8 @@ func (e *Extension) beginSetEnabled(ctx EventContext, name string, enabled, inPr
 		closing := make(chan struct{})
 		s.closing = closing
 		e.background.Go(func() {
+			defer crash.Recover()
+
 			defer close(closing)
 			connection.Close()
 			if ready != nil {
@@ -1691,6 +1700,8 @@ func (e *Extension) SessionStart(ctx EventContext) {
 	e.pending = pending
 	e.mu.Unlock()
 	e.background.Go(func() {
+		defer crash.Recover()
+
 		defer close(pending)
 		for _, ready := range readies {
 			<-ready
@@ -1987,7 +1998,7 @@ func (e *Extension) McpServersChange(ctx EventContext) {
 		connection := s.connection.Load()
 		e.mu.Unlock()
 		if connection != nil {
-			closing.Go(connection.Close)
+			closing.Go(crash.Guard(connection.Close))
 		}
 	}
 	closing.Wait()
@@ -2021,7 +2032,7 @@ func (e *Extension) McpServersChange(ctx EventContext) {
 			connection := s.connection.Load()
 			e.mu.Unlock()
 			if connection != nil {
-				wg.Go(connection.Close)
+				wg.Go(crash.Guard(connection.Close))
 			}
 		}
 		wg.Wait()
@@ -2055,7 +2066,7 @@ func (e *Extension) sessionShutdown(ctx context.Context) {
 	}
 	var wg sync.WaitGroup
 	for _, connection := range closing {
-		wg.Go(connection.Close)
+		wg.Go(crash.Guard(connection.Close))
 	}
 	wg.Wait()
 	e.background.Wait()

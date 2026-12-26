@@ -25,6 +25,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/resolvepath"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 )
@@ -523,7 +524,10 @@ func (runtime *ModelRuntime) Stream(ctx context.Context, model *ai.Model, reques
 	transcript := ai.NormalizeContext(request)
 	outer := ai.NewAssistantMessageEventStream()
 	ctx = outer.ObservationContext(ctx)
-	go runtime.start(ctx, model, transcript, options, outer, false)
+	go func() {
+		defer crash.Recover()
+		runtime.start(ctx, model, transcript, options, outer, false)
+	}()
 	return outer
 }
 
@@ -550,7 +554,10 @@ func (runtime *ModelRuntime) StreamSimple(ctx context.Context, model *ai.Model, 
 	transcript := ai.NormalizeContext(request)
 	outer := ai.NewAssistantMessageEventStream()
 	ctx = outer.ObservationContext(ctx)
-	go runtime.start(ctx, model, transcript, selected, outer, true)
+	go func() {
+		defer crash.Recover()
+		runtime.start(ctx, model, transcript, selected, outer, true)
+	}()
 	return outer
 }
 

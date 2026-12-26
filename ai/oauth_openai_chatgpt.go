@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/internal/coding/pigidentity"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 	"github.com/Pi-in-Go/PiG/internal/nodeerrno"
@@ -144,6 +145,8 @@ func startChatGPTCallbackServer(expectedState string) (*chatgptCallbackServer, e
 		s.settle(result, nil)
 	})}
 	go func() {
+		defer crash.Recover()
+
 		defer close(s.served)
 		_ = s.server.Serve(listener)
 	}()
@@ -336,6 +339,8 @@ func LoginOpenAIChatGPT(ctx context.Context, callbacks OAuthLoginCallbacks) (OAu
 	manual := make(chan chatgptAuthorizationResultOrError, 1)
 	manualDone := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(manualDone)
 		input, err := manualCodeInteraction(callbacks).Prompt(manualCtx, AuthManualCodePrompt{Message: "Complete login in your browser, or paste the final redirect URL here:", Placeholder: chatgptRedirectURI})
 		if err != nil {

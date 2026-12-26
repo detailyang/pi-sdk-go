@@ -8,6 +8,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/invocation"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // uiPromptTracker is the runner-owned state behind ui_prompt_start and
@@ -137,7 +138,10 @@ func (r *Runner) enqueueUIPromptLocked(event any) {
 		return
 	}
 	t.draining = true
-	go r.drainUIPromptEvents()
+	go func() { //portlint:allow golifetime the drain returns once the prompt queue is empty or its runner is stale
+		defer crash.Recover()
+		r.drainUIPromptEvents()
+	}()
 }
 
 // emitUIPromptEvent invokes handlers from one event snapshot. An in-process
@@ -186,7 +190,10 @@ func (r *Runner) drainUIPromptEvents() {
 		// handler must not prevent the matching end event from running.
 		invoked := make(chan struct{})
 		dispatchCtx := invocation.WithAcknowledgment(t.ctx, func() { close(invoked) })
-		go r.emitUIPromptEvent(dispatchCtx, event)
+		go func() {
+			defer crash.Recover()
+			r.emitUIPromptEvent(dispatchCtx, event)
+		}()
 		<-invoked
 		t.mu.Lock()
 		t.admitLocked(t.admitted + 1)

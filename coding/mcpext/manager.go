@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring/localecompare"
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
 )
@@ -314,6 +315,8 @@ func (e *Extension) runInBackground(ec EventContext, s *server, begin func() fun
 	attempt, session := s.attempt, e.session
 	e.mu.Unlock()
 	e.background.Go(func() {
+		defer crash.Recover()
+
 		message := wait()
 		e.mu.Lock()
 		stale := session.Err() != nil || s.attempt != attempt || !slices.Contains(e.servers, s)

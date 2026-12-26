@@ -8,6 +8,7 @@ import (
 
 	sourceref "github.com/Pi-in-Go/PiG/coding/source"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Ports packages/coding-agent/src/core/package-manager.ts (updateConfiguredSources, updateNpmBatch, installNpmBatch).
@@ -296,6 +297,8 @@ func runPackageTasks(tasks []func() error, onStart func(int)) error {
 	var firstErr error
 	for range min(packageUpdateConcurrency, len(tasks)) {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			for {
 				mu.Lock()
 				i := next

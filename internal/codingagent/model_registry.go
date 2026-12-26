@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
+
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/configschema"
@@ -509,7 +511,7 @@ func (listener *modelRegistryChangeListener) publishAsync() {
 	if listener.closed {
 		return
 	}
-	listener.pending.Go(listener.publish)
+	listener.pending.Go(crash.Guard(listener.publish))
 }
 
 func (listener *modelRegistryChangeListener) close() {

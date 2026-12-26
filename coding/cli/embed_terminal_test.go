@@ -46,7 +46,7 @@ func startEmbeddedTerminal(t *testing.T, options EmbeddedSession) *embedScreen {
 		_ = tty.Close()
 		s.done <- err
 	}()
-	t.Cleanup(func() { cancel(); s.wait(); _ = ptmx.Close() })
+	t.Cleanup(func() { cancel(); _ = s.wait(); _ = ptmx.Close() })
 	return s
 }
 

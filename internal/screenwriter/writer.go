@@ -48,6 +48,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // DefaultSettle is how long after the last written frame the rows that had a part written are rewritten whole.
@@ -744,7 +746,7 @@ func (w *Writer) arm(d time.Duration) {
 	}
 	w.armed = true
 	if w.timer == nil {
-		w.timer = time.AfterFunc(d, w.settleFire)
+		w.timer = crash.AfterFunc(d, w.settleFire)
 		return
 	}
 	w.timer.Reset(d)

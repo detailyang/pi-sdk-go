@@ -19,6 +19,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/mcpext"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	_ "github.com/Pi-in-Go/PiG/internal/tlsdistrust" // hardens http.DefaultClient, which the token fetch of an MCP auth provider uses (pig additive (D191))
 	"github.com/Pi-in-Go/PiG/mcp"
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
@@ -276,7 +277,10 @@ func (t *graphMcpTransport) Start() error {
 	t.pollEnd, t.polled = end, make(chan struct{})
 	polled := t.polled
 	t.mu.Unlock()
-	go t.poll(pollCtx, polled)
+	go func() {
+		defer crash.Recover()
+		t.poll(pollCtx, polled)
+	}()
 	return nil
 }
 
@@ -359,7 +363,7 @@ func (t *graphMcpTransport) send(ctx context.Context, message mcp.JSONRPCMessage
 		t.mu.Unlock()
 	}
 	// The send's signal (Pi's McpTransportSendOptions.signal) reaches the extension as an abort of this send.
-	stop := context.AfterFunc(ctx, func() {
+	stop := crash.ContextAfterFunc(ctx, func() {
 		//portlint:allow ctxbackground the abort is the delivery of the send's own cancellation
 		_, _ = t.call(context.Background(), "abort", seq)
 	})
@@ -424,8 +428,12 @@ func (c *graphMcpCredentials) ForServer(name, serverURL string) (oauth.McpOAuthS
 	}
 	store := &graphMcpServerStore{credentials: c, id: made.Store}
 	runtime.AddCleanup(store, func(release graphMcpStoreRelease) {
+		defer crash.Recover()
+
 		//portlint:allow golifetime the release of a collected store is one call that ends with the connection
 		go func() {
+			defer crash.Recover()
+
 			//portlint:allow ctxbackground the release of a collected store has no caller
 			_, _ = release.credentials.call(context.Background(), "release", release.id)
 		}()

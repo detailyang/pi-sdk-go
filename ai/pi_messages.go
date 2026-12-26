@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodeurl"
 	"github.com/Pi-in-Go/PiG/internal/orderedjson"
 )
@@ -94,7 +95,10 @@ func (p *piMessagesProvider) Stream(ctx context.Context, transcript TranscriptCo
 		model := providerEventModel(p.cfg.ModelMetadata, APIPiMessages, p.cfg.ProviderID, p.cfg.Model)
 		convert.observe = func(data any) error { return opts.OnProviderStreamEvent(ctx, data, model) }
 	}
-	go p.run(ctx, transcript, opts, stream, convert)
+	go func() {
+		defer crash.Recover()
+		p.run(ctx, transcript, opts, stream, convert)
+	}()
 	return stream, nil
 }
 

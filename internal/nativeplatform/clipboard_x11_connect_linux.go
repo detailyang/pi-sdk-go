@@ -21,6 +21,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type x11Display struct {
@@ -291,7 +293,7 @@ func openX11Clipboard(ctx context.Context, displayText string) (*x11Clipboard, e
 		return nil, err
 	}
 	closed := make(chan struct{})
-	cancelClose := context.AfterFunc(ctx, func() { _ = connection.Close(); close(closed) })
+	cancelClose := crash.ContextAfterFunc(ctx, func() { _ = connection.Close(); close(closed) })
 	stopClose := func() {
 		if !cancelClose() {
 			<-closed

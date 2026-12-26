@@ -14,6 +14,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodefs"
 )
 
@@ -177,7 +178,10 @@ func (w *gitBranchWatcher) run(ctx context.Context) {
 			refresh = nil
 			refreshC = nil
 			inFlight = true
-			tasks.Go(func() { result <- w.resolve(ctx, w.paths) })
+			tasks.Go(func() {
+				defer crash.Recover()
+				result <- w.resolve(ctx, w.paths)
+			})
 		case branch := <-result:
 			inFlight = false
 			if ctx.Err() == nil && w.cached != branch {
@@ -339,7 +343,10 @@ func (m *InteractiveMode) startGitBranchWatcher(ctx context.Context) {
 	publish := w.publish
 	w.publish = func(branch string) { _ = m.postToMain(ctx, func() { publish(branch); m.requestRender() }) }
 	w.started = make(chan struct{})
-	m.backgroundTasks.Go(func() { w.run(ctx) })
+	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+		w.run(ctx)
+	})
 	select {
 	case <-w.started:
 	case <-ctx.Done():

@@ -22,6 +22,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
 	"github.com/Pi-in-Go/PiG/internal/configvalue"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonparse"
 	"github.com/Pi-in-Go/PiG/internal/nodeerrno"
 	"github.com/Pi-in-Go/PiG/internal/pilock"
@@ -382,7 +383,10 @@ func (s *InMemoryAuthStorage) withLockAsync(ctx context.Context, run func() erro
 	s.mu.Lock()
 	s.pending = append(s.pending, memoryAuthOperation{ctx: ctx, run: run, result: result})
 	if len(s.pending) == 1 {
-		go s.runPending()
+		go func() { //portlint:allow golifetime runPending returns once the queue it was started for is empty; each queued caller waits for its own result
+			defer crash.Recover()
+			s.runPending()
+		}()
 	}
 	s.mu.Unlock()
 	select {

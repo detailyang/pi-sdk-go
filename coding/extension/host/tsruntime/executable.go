@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Executable is a slot executable that Verify checked.
@@ -124,8 +126,12 @@ func (e *Executable) execPath(named bool) (string, error) {
 // makeLink makes the private directory and the link named after the executable, and returns the link, or /proc/self/fd/N when it
 // cannot be made.
 func (e *Executable) makeLink() string {
-	//portlint:allow golifetime a one-shot sweep of old private directories that ends when it has listed the temporary directory once; nothing waits for it and losing it at exit loses nothing
-	sweepExecDirsOnce.Do(func() { go sweepExecDirs(os.TempDir(), time.Now()) })
+	sweepExecDirsOnce.Do(func() {
+		go func() { //portlint:allow golifetime a one-shot sweep of old private directories that ends when it has listed the temporary directory once; nothing waits for it and losing it at exit loses nothing
+			defer crash.Recover()
+			sweepExecDirs(os.TempDir(), time.Now())
+		}()
+	})
 	dir, err := os.MkdirTemp("", execDirPrefix+"*")
 	if err != nil {
 		return e.fdPath

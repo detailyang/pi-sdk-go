@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // errSessionReplacementCancelled reports that a session_before_switch or
@@ -100,6 +101,8 @@ func (m *InteractiveMode) awaitExtensionUI(ctx context.Context, work func(contex
 	// Not in backgroundTasks, which Run joins: after shutdown the phase is abandoned at process exit.
 	// upstream: packages/coding-agent/src/modes/interactive/interactive-mode.ts:shutdown
 	go func() {
+		defer crash.Recover()
+
 		defer close(done)
 		defer m.recoverUncaught()
 		result = work(workCtx)

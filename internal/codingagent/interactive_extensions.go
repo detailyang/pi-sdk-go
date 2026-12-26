@@ -354,7 +354,7 @@ func (m *InteractiveMode) selectActiveToolsByName(names []string) {
 	}
 	tools, errs := m.buildAgentTools()
 	for _, err := range errs {
-		fmt.Fprintf(m.stderr(), "tool refresh: %v\n", err)
+		_, _ = fmt.Fprintf(m.stderr(), "tool refresh: %v\n", err)
 	}
 	if m.agent == nil {
 		return

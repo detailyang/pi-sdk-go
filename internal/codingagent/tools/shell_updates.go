@@ -6,6 +6,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // bashUpdateThrottle is the minimum time between streaming updates.
@@ -67,7 +68,10 @@ func newShellUpdateScheduler(output *OutputAccumulator, onUpdate agent.ToolUpdat
 		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
 	}
-	go u.run()
+	go func() { //portlint:allow golifetime run returns on u.stop and closes u.done
+		defer crash.Recover()
+		u.run()
+	}()
 	return u
 }
 

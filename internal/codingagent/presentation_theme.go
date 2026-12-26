@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
+
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -435,7 +437,7 @@ func NewInteractiveThemeController(ctx context.Context, ui tui.TUI, options Inte
 			if controller.closed {
 				return
 			}
-			controller.tasks.Go(task)
+			controller.tasks.Go(crash.Guard(task))
 		},
 		ctx: func() context.Context { return lifetime },
 	}

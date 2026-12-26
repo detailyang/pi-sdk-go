@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonstringify"
 	"github.com/Pi-in-Go/PiG/internal/jsonvalid"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
@@ -533,6 +534,8 @@ func forEachPreparedLineStream(r io.Reader, fallback io.ReaderAt, batching lineB
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			for batch := range work {
 				select {
 				case <-stop:
@@ -544,6 +547,8 @@ func forEachPreparedLineStream(r io.Reader, fallback io.ReaderAt, batching lineB
 		})
 	}
 	wg.Go(func() {
+		defer crash.Recover()
+
 		defer close(work)
 		defer close(ordered)
 		next := func() *lineBatch {

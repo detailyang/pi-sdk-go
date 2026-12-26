@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/internal/childwait"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 	"github.com/Pi-in-Go/PiG/internal/utf8stream"
 )
@@ -142,7 +143,7 @@ func ExecCommand(ctx context.Context, cwd, command string, args []string, opts *
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithCancel(ctx)
 		defer cancel()
-		defer context.AfterFunc(opts.Signal, cancel)()
+		defer crash.ContextAfterFunc(opts.Signal, cancel)()
 	}
 
 	maxBuffer, rangeErr := execMaxBuffer(opts)
@@ -248,7 +249,7 @@ func ExecCommand(ctx context.Context, cwd, command string, args []string, opts *
 		}
 		terminated = terminate(cmd.Process)
 		// exec.ts checks that the child has not exited (exitCode and signalCode): a signal to a reaped child fails and changes nothing.
-		forceKill = time.AfterFunc(execForceKillDelay, func() { forceTerminate(cmd.Process) })
+		forceKill = crash.AfterFunc(execForceKillDelay, func() { forceTerminate(cmd.Process) })
 	}
 	if ctx.Err() != nil {
 		killProcess()
@@ -289,6 +290,8 @@ func ExecCommand(ctx context.Context, cwd, command string, args []string, opts *
 	stopWatch := make(chan struct{})
 	watchDone := make(chan struct{})
 	go func() {
+		defer crash.Recover()
+
 		defer close(watchDone)
 		select {
 		case <-ctx.Done():

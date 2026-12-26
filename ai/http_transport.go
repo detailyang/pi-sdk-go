@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/internal/bodyreadhook"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/tlsdistrust"
 )
 
@@ -127,11 +128,12 @@ func newIdleTimeoutConn(conn net.Conn, network string) *idleTimeoutConn {
 	return tracked
 }
 
-func (c *idleTimeoutConn) Read(p []byte) (int, error) {
+func (c *idleTimeoutConn) Read(p []byte) (n int, err error) {
+	defer crash.Catch(&err) // pig additive (D671)
 	c.bodyRead.pending()
 	c.setReadDeadline()
 	c.failure.reading.Add(1)
-	n, err := c.read(p)
+	n, err = c.read(p)
 	c.failure.readEnded(err)
 	return n, err
 }
@@ -150,9 +152,10 @@ func (c *idleTimeoutConn) read(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *idleTimeoutConn) Write(p []byte) (int, error) {
+func (c *idleTimeoutConn) Write(p []byte) (n int, err error) {
+	defer crash.Catch(&err) // pig additive (D671)
 	c.setWriteDeadline()
-	n, err := c.Conn.Write(p)
+	n, err = c.Conn.Write(p)
 	c.failure.writeEnded(err, c.established())
 	return n, err
 }
@@ -163,8 +166,9 @@ func (c *idleTimeoutConn) established() bool {
 }
 
 // Close closes the connection, which ends a write's wait for the read side (socketFailure).
-func (c *idleTimeoutConn) Close() error {
-	err := c.Conn.Close()
+func (c *idleTimeoutConn) Close() (err error) {
+	defer crash.Catch(&err) // pig additive (D671)
+	err = c.Conn.Close()
 	c.failure.connClosed()
 	return err
 }
@@ -180,7 +184,8 @@ type plainWriter struct{ io.Writer }
 // writes of up to requestWriteBatch bytes instead of through io.Copy's 32 KiB buffer, which copies them and writes each 32 KiB piece
 // with a system call of its own. The bytes on the connection are the same. Any other body is copied as io.Copy copies it: a reader's
 // WriteTo may reuse its buffer between writes, which the batch would send corrupted.
-func (c *idleTimeoutConn) ReadFrom(r io.Reader) (int64, error) {
+func (c *idleTimeoutConn) ReadFrom(r io.Reader) (_ int64, err error) {
+	defer crash.Catch(&err) // pig additive (D671)
 	lr, ok := r.(*io.LimitedReader)
 	if !ok {
 		return io.Copy(plainWriter{c}, r)
@@ -190,7 +195,7 @@ func (c *idleTimeoutConn) ReadFrom(r io.Reader) (int64, error) {
 		return io.Copy(plainWriter{c}, r)
 	}
 	batch := &requestBatchWriter{conn: c, remaining: lr.N}
-	_, err := body.WriteTo(batch)
+	_, err = body.WriteTo(batch)
 	if err == nil {
 		err = batch.flush()
 	}
@@ -417,7 +422,8 @@ func newStreamingTransport(insecure bool) http.RoundTripper {
 		KeepAlive: 15 * time.Second,
 	})
 	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		DialContext: func(ctx context.Context, network, address string) (_ net.Conn, err error) {
+			defer crash.Catch(&err) // pig additive (D671): net/http dials on a goroutine of its own
 			connectCtx, cancel := context.WithTimeout(ctx, defaultHTTPConnectTimeout)
 			defer cancel()
 			conn, err := dialer.DialContext(connectCtx, network, address)
@@ -441,7 +447,8 @@ func newStreamingTransport(insecure bool) http.RoundTripper {
 		ResponseHeaderTimeout: configuredHTTPIdleTimeout(),
 		DisableCompression:    false,
 	}
-	transport.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+	transport.DialTLSContext = func(ctx context.Context, network, address string) (_ net.Conn, err error) {
+		defer crash.Catch(&err) // pig additive (D671): net/http dials on a goroutine of its own
 		return dialStreamingTLS(ctx, network, address, dialer.DialContext, transport.TLSClientConfig, defaultHTTPConnectTimeout)
 	}
 	return newProxyTunnelTransport(transport)

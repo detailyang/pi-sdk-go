@@ -12,6 +12,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type processTree struct {
@@ -78,7 +80,7 @@ func startProcessTreeWithWindowsOps(cmd *exec.Cmd, ops windowsProcessTreeOps) (*
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.CreationFlags |= windows.CREATE_SUSPENDED
-	cmd.Cancel = tree.Kill
+	cmd.Cancel = func() error { return crash.Call(tree.Kill) } // pig additive (D671): os/exec calls it on a goroutine of its own
 
 	// Hold launch ownership until the suspended child belongs to the job and is
 	// resumed. A concurrent context cancellation blocks in Kill instead of

@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -212,7 +213,7 @@ func (e *Editor) requestAutocompleteProvider(provider *AsyncAutocompleteProvider
 	lifetime := e.autocompleteLifetime
 	ctx, cancel := context.WithCancel(context.WithoutCancel(lifetime))
 	stopped := make(chan struct{})
-	stopLifetime := context.AfterFunc(e.autocompleteLifetime, func() { cancel(); close(stopped) })
+	stopLifetime := crash.ContextAfterFunc(e.autocompleteLifetime, func() { cancel(); close(stopped) })
 	if e.autocompleteLifetime.Err() != nil {
 		cancel()
 	}

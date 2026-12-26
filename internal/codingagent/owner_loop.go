@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/goroutineid"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -43,6 +44,8 @@ func (m *InteractiveMode) postFromOwner(ctx context.Context, fn func()) {
 		m.ownerOverflowActive.Store(true)
 		m.ownerForwarder.Add(1)
 		m.backgroundTasks.Go(func() {
+			defer crash.Recover()
+
 			defer m.ownerForwarder.Done()
 			m.forwardOwnerOverflow()
 		})

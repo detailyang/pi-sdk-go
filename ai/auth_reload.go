@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/pilock"
 )
 
@@ -112,7 +113,10 @@ func (a *AuthStorage) readLatestFile(ctx context.Context) (*authStorageData, fil
 		workCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		reload = &authFileReload{cancel: cancel, done: make(chan struct{})}
 		state.reload = reload
-		go a.reloadFromStorage(workCtx, reload)
+		go func() {
+			defer crash.Recover()
+			a.reloadFromStorage(workCtx, reload)
+		}()
 	}
 	reload.readers++
 	state.mu.Unlock()
@@ -136,23 +140,25 @@ func (a *AuthStorage) readLatestFile(ctx context.Context) (*authStorageData, fil
 
 func (a *AuthStorage) reloadFromStorage(ctx context.Context, reload *authFileReload) {
 	state := a.read
-	reload.err = a.withFileLock(ctx, true, func(lock *pilock.Lock) error {
-		creds, err := a.loadLocked()
-		if err != nil {
-			return err
-		}
-		if err := lock.Check(); err != nil {
-			return err
-		}
-		revision, _ := fileRevisionOf(a.path)
-		state.mu.Lock()
-		if state.reload == reload {
-			state.creds = creds
-			state.revision = revision
-		}
-		state.mu.Unlock()
-		reload.creds, reload.revision = creds, revision
-		return nil
+	reload.err = crash.Call(func() error {
+		return a.withFileLock(ctx, true, func(lock *pilock.Lock) error {
+			creds, err := a.loadLocked()
+			if err != nil {
+				return err
+			}
+			if err := lock.Check(); err != nil {
+				return err
+			}
+			revision, _ := fileRevisionOf(a.path)
+			state.mu.Lock()
+			if state.reload == reload {
+				state.creds = creds
+				state.revision = revision
+			}
+			state.mu.Unlock()
+			reload.creds, reload.revision = creds, revision
+			return nil
+		})
 	})
 	state.mu.Lock()
 	if state.reload == reload {

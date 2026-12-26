@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 const anthropicSubscriptionAuthWarning = "Anthropic subscription auth is active. " +
@@ -64,6 +65,8 @@ func (m *InteractiveMode) maybeWarnAboutAnthropicSubscriptionAuthAsync() {
 	}
 	ctx := m.backgroundCtx
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		if !m.hasAnthropicSubscriptionAuth(ctx) || ctx.Err() != nil {
 			return
 		}

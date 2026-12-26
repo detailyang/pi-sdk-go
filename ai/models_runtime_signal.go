@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 	"weak"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // A completed refresh signal remains live, like AbortSignal.any: completion does not abort it. Weak parent forwarding releases unused signals without changing retained signals' cancellation behavior.
@@ -61,14 +63,14 @@ func newModelsRefreshSignal(parent, values context.Context, snapshot *fileReadSn
 	if forwarder == nil {
 		forwarder = &refreshForwarder{done: done, signals: map[uint64]weak.Pointer[modelsRefreshSignal]{}}
 		refreshForwarders.byDone[done] = forwarder
-		forwarder.stop = context.AfterFunc(parent, forwarder.fire)
+		forwarder.stop = crash.ContextAfterFunc(parent, forwarder.fire)
 		forwarder.releaseFn = forwarder.release // one method value per forwarder, not one per signal
 	}
 	forwarder.next++
 	id := forwarder.next
 	forwarder.signals[id] = weak.Make(signal)
 	refreshForwarders.Unlock()
-	runtime.AddCleanup(signal, forwarder.releaseFn, id)
+	runtime.AddCleanup(signal, crash.Cleanup(forwarder.releaseFn), id)
 	return signal
 }
 

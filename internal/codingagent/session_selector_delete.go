@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/linkerexec"
 )
@@ -97,7 +98,9 @@ func runTrashCommand(ctx context.Context, path string, args []string, output *tr
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Args[0] = "trash"
 	linkerexec.Prepare(cmd)
-	cmd.Cancel = func() error { return terminateTrash(cmd.Process) }
+	cmd.Cancel = func() error {
+		return crash.Call(func() error { return terminateTrash(cmd.Process) }) // pig additive (D671): os/exec calls it on a goroutine of its own
+	}
 	cmd.Stdout = trashOutputWriter{output: output}
 	cmd.Stderr = trashOutputWriter{output: output, stderr: true}
 	err := cmd.Run()
@@ -120,7 +123,8 @@ type trashOutputWriter struct {
 	stderr bool
 }
 
-func (w trashOutputWriter) Write(p []byte) (int, error) {
+func (w trashOutputWriter) Write(p []byte) (_ int, err error) {
+	defer crash.Catch(&err) // pig additive (D671): os/exec copies on a goroutine of its own
 	out := w.output
 	out.mu.Lock()
 	defer out.mu.Unlock()

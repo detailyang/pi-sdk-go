@@ -26,6 +26,7 @@ import (
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
@@ -369,7 +370,7 @@ func NewTreeSelectorComponentFrom(tree []TreeNode, currentLeafID *string, termin
 		}
 	}
 	if len(tree) == 0 && onCancel != nil {
-		time.AfterFunc(treeSelectorEmptyCancelDelay, onCancel)
+		crash.AfterFunc(treeSelectorEmptyCancelDelay, onCancel)
 	}
 	return t
 }

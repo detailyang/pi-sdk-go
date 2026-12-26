@@ -14,6 +14,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
 
@@ -155,7 +156,7 @@ func (r *toolRenderSessions) session(conn *Conn, card string) *toolRenderSession
 		r.byCard = make(map[string]weak.Pointer[toolRenderSession])
 	}
 	r.byCard[card] = weak.Make(session)
-	runtime.AddCleanup(session, r.release, toolRenderRelease{card: card, conn: conn})
+	runtime.AddCleanup(session, crash.Cleanup(r.release), toolRenderRelease{card: card, conn: conn})
 	return session
 }
 
@@ -344,7 +345,10 @@ func (p *toolRenderProxy) update(payload RenderToolPayload) {
 	}
 	p.mu.Unlock()
 	if start {
-		go p.requestLoop()
+		go func() { //portlint:allow golifetime the loop returns once the answered generation is the current one; its request ends with the connection
+			defer crash.Recover()
+			p.requestLoop()
+		}()
 	}
 }
 
@@ -375,7 +379,10 @@ func (p *toolRenderProxy) Render(width int) []string {
 	lines = append([]string(nil), lines...)
 	p.mu.Unlock()
 	if start {
-		go p.requestLoop()
+		go func() { //portlint:allow golifetime the loop returns once the answered generation is the current one; its request ends with the connection
+			defer crash.Recover()
+			p.requestLoop()
+		}()
 	}
 	if failed && fallback != nil {
 		return fallback(width)

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/viewcarrier"
 )
@@ -111,7 +112,7 @@ func (e *Endpoint) post(host viewcarrier.Host) {
 	if !e.started {
 		// Close reads closed under mu before it joins the worker, so the worker never starts beside that join.
 		e.started = true
-		e.worker.Go(e.work)
+		e.worker.Go(crash.Guard(e.work))
 	}
 	e.idle.Broadcast()
 }
@@ -157,7 +158,7 @@ func (e *Endpoint) start(host viewcarrier.Host) {
 	e.mu.Lock()
 	e.path = path
 	e.mu.Unlock()
-	s.work.Go(s.accept)
+	s.work.Go(crash.Guard(s.accept))
 }
 
 func (e *Endpoint) stop() {
@@ -238,8 +239,8 @@ func (s *server) admit(c net.Conn) {
 		return
 	}
 	s.conns[k] = struct{}{}
-	s.work.Go(k.write)
-	s.work.Go(k.read)
+	s.work.Go(crash.Guard(k.write))
+	s.work.Go(crash.Guard(k.read))
 	s.mu.Unlock()
 }
 
@@ -386,7 +387,7 @@ func (k *conn) queue(line []byte) {
 // flushed returns once the client was written every line queued so far. It reports false when the connection or ctx
 // ended first.
 func (k *conn) flushed(ctx context.Context) bool {
-	defer context.AfterFunc(ctx, func() {
+	defer crash.ContextAfterFunc(ctx, func() {
 		k.mu.Lock()
 		k.wake.Broadcast()
 		k.mu.Unlock()

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/minimatch"
 	"github.com/Pi-in-Go/PiG/internal/nodepath"
@@ -426,7 +427,8 @@ type findPathFilter struct {
 	kept strings.Builder
 }
 
-func (f *findPathFilter) Write(p []byte) (int, error) {
+func (f *findPathFilter) Write(p []byte) (_ int, err error) {
+	defer crash.Catch(&err) // pig additive (D671): os/exec copies on a goroutine of its own
 	if f.done {
 		return len(p), nil
 	}

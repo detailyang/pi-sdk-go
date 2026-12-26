@@ -24,6 +24,8 @@ import (
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 
 	"golang.org/x/term"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 const (
@@ -652,6 +654,8 @@ func (t *ProcessTerminal) StartWithReadError(onInput func([]byte), onResize func
 		done := make(chan struct{})
 		t.readerDone = done
 		go func() {
+			defer crash.Recover()
+
 			defer close(done)
 			t.forwardInput(ctx, onInput, onReadError)
 		}()
@@ -1075,6 +1079,8 @@ func (t *ProcessTerminal) setProgress(active bool) {
 		done := make(chan struct{})
 		t.progressDone = done
 		go func() {
+			defer crash.Recover()
+
 			defer close(done)
 			for {
 				select {

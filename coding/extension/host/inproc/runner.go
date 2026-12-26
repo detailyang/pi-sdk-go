@@ -22,6 +22,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/internal/eventsegment"
 	"github.com/Pi-in-Go/PiG/internal/boundarywire"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/prompts"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/eventwire"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 )
@@ -967,7 +968,7 @@ func (r *Runner) ActiveCommands() int {
 
 // WaitForCommands blocks until no command handler is running or ctx ends. A handler that awaits a Session replacement is still running while the replacement retires this Runner, so callers wait from a goroutine they own.
 func (r *Runner) WaitForCommands(ctx context.Context) error {
-	stop := context.AfterFunc(ctx, func() {
+	stop := crash.ContextAfterFunc(ctx, func() {
 		r.activeCommandsMu.Lock()
 		r.activeCommandsIdle.Broadcast()
 		r.activeCommandsMu.Unlock()
@@ -1692,7 +1693,10 @@ func (r *Runner) AwaitEventLoopTurns(ctx context.Context, event string) {
 	var turns sync.WaitGroup
 	for _, snapshot := range snapshotEventHandlers(r.extensions, event) {
 		if turn := snapshot.ext.EventLoopTurn; turn != nil {
-			turns.Go(func() { _ = turn(ctx) })
+			turns.Go(func() {
+				defer crash.Recover()
+				_ = turn(ctx)
+			})
 		}
 	}
 	turns.Wait()

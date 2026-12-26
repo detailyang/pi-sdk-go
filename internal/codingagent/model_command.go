@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // findExactModelMatch reads the cached scope on the owner loop. Only an unscoped miss starts owned refresh work; its completion returns to the owner loop before accessing UI state.
@@ -21,12 +23,14 @@ func (m *InteractiveMode) findExactModelMatch(ctx context.Context, searchTerm st
 	stop := func() bool { return false }
 	backgroundCtx := m.backgroundCtx
 	if backgroundCtx != nil {
-		stop = context.AfterFunc(backgroundCtx, cancelOwner)
+		stop = crash.ContextAfterFunc(backgroundCtx, cancelOwner)
 	}
 	// upstream: packages/coding-agent/src/modes/interactive/interactive-mode.ts:findExactModelMatch
 	refreshCtx, cancel := context.WithTimeout(ownerCtx, 15*time.Second)
 	registry := m.opts.ModelRegistry
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		defer cancelOwner()
 		defer cancel()
 		defer stop()

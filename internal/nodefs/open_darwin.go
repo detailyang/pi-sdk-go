@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"syscall"
 	"unsafe"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // namesFIFO reports whether name, with symbolic links followed, is a FIFO. It is one stat into the stack, so opening a file that is
@@ -35,6 +37,8 @@ func quietOpen(name string, flag int, perm os.FileMode) (*os.File, error) {
 	}
 	done := make(chan opened, 1)
 	go func() {
+		defer crash.Recover()
+
 		runtime.LockOSThread()
 		all := ^uint32(0) // macOS's sigset_t is one word
 		if _, _, errno := syscall.Syscall(syscall.SYS___PTHREAD_SIGMASK, pthreadSigmaskBlock, uintptr(unsafe.Pointer(&all)), 0); errno != 0 {

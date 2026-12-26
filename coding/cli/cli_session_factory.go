@@ -12,6 +12,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsloop"
 )
 
@@ -304,6 +305,8 @@ func (r cliRetirement) retire(runner *inproc.Runner, release func()) {
 		return
 	}
 	r.wg.Go(func() {
+		defer crash.Recover()
+
 		_ = runner.WaitForCommands(r.ctx)
 
 		release()

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // resizePollInterval is how often the Windows resize watcher samples the
@@ -23,6 +25,8 @@ const resizePollInterval = 120 * time.Millisecond
 // upstream gets from Node's stdout "resize" event.
 func (m *InteractiveMode) installResizeHandler(ctx context.Context) func() {
 	go func() {
+		defer crash.Recover()
+
 		ticker := time.NewTicker(resizePollInterval)
 		defer ticker.Stop()
 		lastW, lastH, _ := term.GetSize(int(os.Stdout.Fd()))

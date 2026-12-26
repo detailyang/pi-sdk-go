@@ -6,6 +6,8 @@ import (
 	"context"
 	"io"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // pig additive (D112): maxRetainedStdoutBatch bounds the buffer the writer keeps between batches (golang/go#23199).
@@ -55,7 +57,10 @@ func (q *stdoutQueue) Write(p []byte) (int, error) {
 	q.closing = false
 	if !q.running {
 		q.running = true
-		go q.drain()
+		go func() { //portlint:allow golifetime drain returns when the queue closes, and Close waits on it through the queue's condition
+			defer crash.Recover()
+			q.drain()
+		}()
 	} else if q.parked {
 		q.wake.Signal()
 	}

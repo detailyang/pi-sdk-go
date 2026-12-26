@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -92,11 +93,21 @@ func (m *InteractiveMode) killDetachedChildren() {
 // embeddedTerminalGone ends an embedded session whose terminal went away, as the hangup of its terminal ends Pi's process.
 // It returns at once: a caller may hold the terminal's output lock or be the owner loop.
 func (m *InteractiveMode) embeddedTerminalGone(error) {
-	go func() {
+	go func() { //portlint:allow golifetime runs once per session and only asks the loop to end; its caller may hold the terminal's output lock or be the loop
 		defer m.recoverUncaught()
 		m.killDetachedChildren()
 		m.ShutdownFromSignal()
 	}()
+}
+
+// endOnCrash makes a panic on any goroutine of the session end the mode. It does not wait: the panicking goroutine may hold a lock the report needs.
+func (m *InteractiveMode) endOnCrash() {
+	crash.Current().OnCrash(func(e *crash.Error) {
+		go func() { //portlint:allow golifetime runs once per session and only asks the loop to end; its caller may hold the terminal's output lock or be the loop
+			defer crash.Recover()
+			m.embeddedCrash(e.Value, e.Stack)
+		}()
+	})
 }
 
 // embeddedCrash ends an embedded session for a panic outside its owner loop: Run returns ErrInteractiveCrashed.
@@ -117,6 +128,7 @@ func (m *InteractiveMode) recoverUncaught() {
 	stack := debug.Stack()
 	if m.opts.Embedding != nil {
 		m.embeddedCrash(value, stack)
+		crash.Report(value, stack)
 		return
 	}
 	reportUncaught(value, stack)

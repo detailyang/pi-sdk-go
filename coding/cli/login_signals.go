@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // commandSignals is the one cancellation source of a terminal authentication command. The first SIGINT, SIGTERM or SIGHUP cancels ctx, which every step of
@@ -36,7 +38,10 @@ func notifyCommandSignals(parent context.Context, signals ...os.Signal) *command
 	}
 	signal.Notify(s.incoming, listened...)
 	//portlint:allow golifetime watch ends on the first signal pair or when Stop closes stopped, which every command path calls
-	go s.watch()
+	go func() {
+		defer crash.Recover()
+		s.watch()
+	}()
 	return s
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -65,7 +66,7 @@ func (m *InteractiveMode) summarizeForBugReport(modelName, hint string) (string,
 	ctx, cancel := context.WithCancel(loader.CancellableContext().Context())
 	defer cancel()
 	if m.runCtx != nil {
-		stop := context.AfterFunc(m.runCtx, cancel)
+		stop := crash.ContextAfterFunc(m.runCtx, cancel)
 		defer stop()
 	}
 
@@ -85,6 +86,8 @@ func (m *InteractiveMode) summarizeForBugReport(modelName, hint string) (string,
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer crash.Recover()
+
 		summary, err := summarizer.SummarizeForBugReport(ctx, hint)
 		done <- result{summary, err}
 	}()

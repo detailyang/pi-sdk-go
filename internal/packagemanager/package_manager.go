@@ -13,6 +13,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/packagecontent"
 	sourceref "github.com/Pi-in-Go/PiG/coding/source"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/noderealpath"
 	"github.com/Pi-in-Go/PiG/internal/resolvepath"
 )
@@ -481,6 +482,8 @@ func (m *PackageManager) CheckForAvailableUpdates() []PackageUpdate {
 	var wg sync.WaitGroup
 	for range min(updateCheckConcurrency, len(pkgs)) {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			for idx := range jobs {
 				check(idx)
 			}

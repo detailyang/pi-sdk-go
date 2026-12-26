@@ -17,6 +17,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/procpolicy"
 )
 
@@ -129,6 +130,8 @@ func Extract(archive string, visit func(name string, data []byte) error) error {
 	)
 	for range min(runtime.GOMAXPROCS(0), len(blocks)) {
 		wg.Go(func() {
+			defer crash.Recover()
+
 			for block := range jobs {
 				if err := extractBlock(block, visit); err != nil {
 					mu.Lock()

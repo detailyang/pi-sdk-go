@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsmath"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 )
@@ -468,7 +469,10 @@ func (r llamaRequestContext) labelToken(ctx context.Context, label string) (int,
 	}
 	labelTokenMu.Unlock()
 	if !cached {
-		lookup.id, lookup.single, lookup.err = r.resolveLabelToken(ctx, label)
+		lookup.err = crash.Call(func() (err error) {
+			lookup.id, lookup.single, err = r.resolveLabelToken(ctx, label)
+			return err
+		})
 		if lookup.err != nil {
 			labelTokenMu.Lock()
 			delete(labelTokenCache, key)

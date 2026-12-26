@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsnumber"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
@@ -237,7 +238,7 @@ type debounceTimer interface{ Stop() bool }
 
 func newHuggingFaceSearch(lock *sync.Mutex, requestRender func(), search HuggingFaceSearchFunc, cache map[string][]HuggingFaceModel, onSelectModel func(string, bool), afterFunc func(time.Duration, func()) debounceTimer) *HuggingFaceSearch {
 	if afterFunc == nil {
-		afterFunc = func(d time.Duration, f func()) debounceTimer { return time.AfterFunc(d, f) }
+		afterFunc = func(d time.Duration, f func()) debounceTimer { return crash.AfterFunc(d, f) }
 	}
 	component := &HuggingFaceSearch{
 		lock:          lock,
@@ -699,6 +700,8 @@ func ShowLlamaUi(ctx CommandContext, run func(ui LlamaUi) error) {
 	ctx.Custom(func(requestRender func(), done func()) CustomComponent {
 		view := NewLlamaView(requestRender)
 		go func() {
+			defer crash.Recover()
+
 			defer done()
 			if err := run(view); err != nil {
 				ctx.Notify(err.Error(), "error")
@@ -737,6 +740,8 @@ func RunWithProgress[T any](ui LlamaUi, options RunWithProgressOptions[T]) (valu
 	var result T
 	var runErr error
 	go func() {
+		defer crash.Recover()
+
 		defer close(settled)
 		result, runErr = options.Run(runCtx, func(progress LlamaProgress) {
 			stateMu.Lock()

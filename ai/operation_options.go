@@ -1,6 +1,10 @@
 package ai
 
-import "context"
+import (
+	"context"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
+)
 
 // AuthOperationOptions is Pi's AuthOperationOptions: optional cancellation of a public auth or credential operation. A nil Signal
 // is an operation that only its own context cancels; a cancelled Signal cancels the operation with the Signal's cancellation cause
@@ -31,7 +35,7 @@ func operationContext(ctx, signal context.Context) (context.Context, func()) {
 		cancel(context.Cause(signal))
 		return merged, func() {}
 	}
-	stop := context.AfterFunc(signal, func() { cancel(context.Cause(signal)) })
+	stop := crash.ContextAfterFunc(signal, func() { cancel(context.Cause(signal)) })
 	return merged, func() {
 		stop()
 		cancel(context.Canceled)

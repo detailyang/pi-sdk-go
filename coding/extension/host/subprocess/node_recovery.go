@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 type recoveryMembersKey struct{}
@@ -30,7 +32,7 @@ func (l *nodeRecoveryLifetime) release() {
 
 func (h *Host) newRecoveryLifetime(original context.Context) *nodeRecoveryLifetime {
 	ctx, cancel := context.WithCancel(original)
-	l := &nodeRecoveryLifetime{context: ctx, original: original, cancel: cancel, stopHost: context.AfterFunc(h.recoveryContext, cancel)}
+	l := &nodeRecoveryLifetime{context: ctx, original: original, cancel: cancel, stopHost: crash.ContextAfterFunc(h.recoveryContext, cancel)}
 	l.refs.Store(1)
 	return l
 }

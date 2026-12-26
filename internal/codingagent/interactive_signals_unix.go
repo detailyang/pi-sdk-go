@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -37,6 +38,8 @@ func (m *InteractiveMode) installResizeHandler(ctx context.Context) func() {
 		signal.Notify(winchCh, syscall.SIGWINCH)
 	}
 	go func() {
+		defer crash.Recover()
+
 		for {
 			select {
 			case <-ctx.Done():
@@ -76,6 +79,8 @@ func (m *InteractiveMode) continueHandler(ctx context.Context, rearm func()) fun
 		}
 		// The post waits for the owner loop and must not hold the signal goroutine.
 		m.backgroundTasks.Go(func() {
+			defer crash.Recover()
+
 			err := m.postToMain(postCtx, func() {
 				pending.Store(false)
 				if owned() && postCtx.Err() == nil {
@@ -269,6 +274,8 @@ func (m *InteractiveMode) onSuspendContinue(onContinue func() error, onCancel fu
 	continued := make(chan os.Signal, 1)
 	signal.Notify(continued, syscall.SIGCONT)
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		defer signal.Stop(continued)
 		for {
 			select {

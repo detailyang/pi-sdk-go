@@ -28,6 +28,7 @@ import (
 	"github.com/Pi-in-Go/PiG/extensions/sdk/frontend"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/prompts"
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/installchange"
 	"github.com/Pi-in-Go/PiG/internal/viewendpoint"
 	"github.com/Pi-in-Go/PiG/tui"
@@ -803,6 +804,8 @@ func (m *InteractiveMode) loadRemainingHighlightLanguages() {
 	ctx := m.backgroundCtx
 	m.grammarLoadPending.Store(true)
 	m.backgroundTasks.Go(func() {
+		defer crash.Recover()
+
 		loaded := false
 		defer func() {
 			// The load did not return: the uncaught handler runs, and the frame it held is the owner loop's again.
@@ -846,6 +849,7 @@ func (m *InteractiveMode) startVersionCheck() {
 	}
 	//portlint:allow asyncorder Pi's checkForNewPiVersion(...).then is unawaited (interactive-mode.ts:1158-1163); its only ordering point is the UI loop postUITask queues to
 	go func() { //portlint:allow golifetime unawaited void promise in Pi (interactive-mode.ts:1158-1163); the checker takes no context and its notice is dropped once the loop exits
+		defer crash.Recover()
 		update := m.opts.BinaryUpdateChecker()
 		if update == nil {
 			return
@@ -1856,12 +1860,20 @@ func (m *InteractiveMode) Run(ctx context.Context) (err error) {
 	// upstream's uncaughtException handler.
 	defer func() {
 		if value := recover(); value != nil {
-			m.uncaughtCrash(value, debug.Stack(), m.stderr())
+			stack := debug.Stack()
+			if m.opts.Embedding != nil { // pig additive (D671)
+				m.embeddedCrash(value, stack)
+				crash.Report(value, stack)
+			} else {
+				m.uncaughtCrash(value, stack, m.stderr())
+			}
 			err = ErrInteractiveCrashed
 		}
 	}()
 	if m.opts.Embedding == nil {
 		defer SetUncaughtGoroutineHandler(m.uncaughtOffLoop)()
+	} else {
+		m.endOnCrash()
 	}
 	// Runs first on return, before the handlers above: Stop is upstream's stop(), which run() reaches through shutdown() or handleFatalRuntimeError.
 	defer func() { err = errors.Join(err, m.stopRun()) }()
@@ -1915,6 +1927,8 @@ func (m *InteractiveMode) Init(ctx context.Context) (err error) {
 		m.onStop(func() error { signal.Stop(intCh); return nil })
 	}
 	go func() {
+		defer crash.Recover()
+
 		for {
 			select {
 			case <-ctx.Done():
@@ -2282,6 +2296,8 @@ func (m *InteractiveMode) startInitialMessages(ctx context.Context) {
 		done := make(chan struct{})
 		m.initialMessagesDone = done
 		m.backgroundTasks.Go(func() {
+			defer crash.Recover()
+
 			defer close(done)
 			m.submitInitialMessages(ctx, m.opts.InitialMessages)
 		})
@@ -2299,6 +2315,7 @@ func (m *InteractiveMode) run(ctx context.Context) error {
 	// Check tmux keyboard setup asynchronously (mirrors upstream
 	// checkTmuxKeyboardSetup, interactive-mode.ts:667-675, 768-818).
 	go func() { //portlint:allow golifetime unawaited void checkTmuxKeyboardSetup() in Pi (interactive-mode.ts:667-675); one tmux query, and postUITask drops the warning once the loop exits
+		defer crash.Recover()
 		if warning := checkTmuxKeyboardSetup(); warning != "" {
 			// appendChatBlock mutates the render tree and Render reads it;
 			// both are owned by the main input loop. Post the work there
@@ -2314,6 +2331,7 @@ func (m *InteractiveMode) run(ctx context.Context) error {
 	// (interactive-mode.ts:660-665, 3449).
 	if m.opts.PackageUpdateChecker != nil {
 		go func() { //portlint:allow golifetime unawaited checkForPackageUpdates() in Pi (interactive-mode.ts:660-665); the checker takes no context and postUITask drops the result once the loop exits
+			defer crash.Recover()
 			updates := m.opts.PackageUpdateChecker()
 			m.postUITask(func() { m.finishPackageUpdateCheck(runtime.GOOS, updates) })
 		}()
@@ -2324,6 +2342,8 @@ func (m *InteractiveMode) run(ctx context.Context) error {
 	// Share the interactive catalog refresh with selectors, with independent cancellation for each caller.
 	if m.opts.ModelRegistry != nil && m.opts.ModelRegistry.ModelNetworkEnabled() {
 		m.backgroundTasks.Go(func() {
+			defer crash.Recover()
+
 			// upstream: packages/coding-agent/src/modes/interactive/interactive-mode.ts:run
 			refreshCtx, cancel := context.WithTimeout(m.backgroundCtx, 15*time.Second)
 			defer cancel()
@@ -2338,7 +2358,10 @@ func (m *InteractiveMode) run(ctx context.Context) error {
 	// keystrokes and posted UI tasks. No separate event-processor goroutine.
 
 	// Start spinner ticker
-	go m.tickSpinner(ctx)
+	go func() {
+		defer crash.Recover()
+		m.tickSpinner(ctx)
+	}()
 
 	m.startGitBranchWatcher(ctx)
 

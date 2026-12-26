@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // Violation is one broken rule of a provider's message contract.
@@ -128,7 +130,10 @@ func Enforce(ctx context.Context, api string, violations []Violation) {
 
 // fail ends the process with the violation and a stack trace. A plain panic would not do: an agent loop recovers a provider's panic into an error turn, and a test that does not read that turn would pass.
 func fail(message string) {
-	go func() { panic(message) }() //portlint:allow golifetime the goroutine exists only to panic unrecovered and end the process (doc above)
+	go func() { //portlint:allow golifetime the goroutine exists only to panic unrecovered and end the process (doc above), or the embedded session it belongs to
+		defer crash.Recover()
+		panic(message)
+	}()
 	select {}
 }
 

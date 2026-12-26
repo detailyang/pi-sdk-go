@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // RefreshModelsAuthMode mirrors upstream Provider.refreshModelsAuth ("credential" | "configured"); the zero value is the default, "credential".
@@ -154,6 +156,8 @@ func (m *Models) goOwned(run func()) bool {
 	m.owned.Add(1)
 	m.mu.Unlock()
 	m.operations.Go(func() {
+		defer crash.Recover()
+
 		defer m.owned.Done()
 		run()
 	})
@@ -162,7 +166,7 @@ func (m *Models) goOwned(run func()) bool {
 
 // goOperation runs work Close joins but Drain does not: a caller's login and the callbacks of a stream's auth, which end with their callers' contexts.
 func (m *Models) goOperation(run func()) bool {
-	m.operations.Go(run)
+	m.operations.Go(crash.Guard(run))
 	return true
 }
 

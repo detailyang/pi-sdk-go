@@ -10,6 +10,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/tui"
 )
 
@@ -49,7 +50,11 @@ func (m *InteractiveMode) runAPIKeyLogin(provider tui.OAuthProvider) error {
 	if method.Login == nil {
 		dialog = m.newLoginDialog(provider.Name, func() { cancel(errLoginAborted) }, provider.Name+" setup")
 		dialog.ShowInfo(method.Name+" is configured outside pig.", nil, true)
-		go func() { <-ctx.Done(); done <- nil }()
+		go func() {
+			defer crash.Recover()
+			<-ctx.Done()
+			done <- nil
+		}()
 		if err := m.runAuthDialog(ctx, cancel, dialog, nil, nil, done); err != nil {
 			return err
 		}
@@ -70,6 +75,8 @@ func (m *InteractiveMode) runAPIKeyLogin(provider tui.OAuthProvider) error {
 		dialog.ShowDetails(details)
 	}
 	go func() {
+		defer crash.Recover()
+
 		interaction := ai.AuthInteraction{
 			Prompt: func(promptCtx context.Context, prompt ai.AuthPrompt) (string, error) {
 				request := authPromptRequest{ctx: promptCtx, prompt: prompt, reply: make(chan authPromptReply, 1)}

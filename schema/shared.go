@@ -10,6 +10,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/schema/internal/ecmaregex"
 )
 
@@ -42,7 +43,7 @@ func sharedRegex(source string) *ecmaregex.Regexp {
 		sharedRegexes.bySource = map[string]weak.Pointer[ecmaregex.Regexp]{}
 	}
 	sharedRegexes.bySource[source] = weak.Make(re)
-	runtime.AddCleanup(re, dropRegex, source)
+	runtime.AddCleanup(re, crash.Cleanup(dropRegex), source)
 	return re
 }
 

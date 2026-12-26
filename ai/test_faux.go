@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsonstringify"
 )
 
@@ -141,127 +142,130 @@ func (p *TestFauxProvider) Stream(ctx context.Context, transcript TranscriptCont
 	messages := transcript.Messages()
 	// test-faux-provider.ts:streamTestFaux emits from `queueMicrotask(emitPlan)`: the turn is reserved at that reaction position and the plan runs in one segment, so a consumer observes every push's shared output only after the last of them.
 	turn := builder.stream.executor.newTurn()
-	go turn.run(func(turn *continuationTurn) {
-		defer builder.produceUnder(turn)()
-		if err := ctx.Err(); err != nil {
-			builder.fail(StopReasonAborted, err)
-			return
-		}
-		scenario := p.Scenario
-		if scenario == "" {
-			scenario = "parity-basic"
-		}
-		if scenario != "parity-basic" {
-			builder.fail(StopReasonError, fmt.Errorf("test-faux: unsupported scenario %q", scenario))
-			return
-		}
-
-		lastText := ""
-		if len(messages) > 0 {
-			lastText = messageText(messages[len(messages)-1])
-		}
-		if strings.Contains(lastText, "TUI_LIVE_STREAM") {
-			for i := 1; i <= 24; i++ {
-				if err := ctx.Err(); err != nil {
-					builder.fail(StopReasonAborted, err)
-					return
-				}
-				builder.textDelta(fmt.Sprintf("LIVE-STREAM-%02d\n", i))
-				if i == 8 && strings.Contains(lastText, "TUI_LIVE_STREAM_PAUSE") {
-					testFauxWait(turn, ctx, time.Second)
-					continue
-				}
-				testFauxWait(turn, ctx, 40*time.Millisecond)
-			}
-			builder.done(StopReasonStop, nil, "")
-			return
-		}
-		// A retryable trigger fails its first request with the provider's wording and answers the retry. "Connection closed." is the gateway
-		// drop Pi 9b88b94e2 (#12093) added to the retryable wordings.
-		retryableError, retryableKey := "", ""
-		switch {
-		case strings.Contains(lastText, "Trigger: retryable provider error"):
-			retryableError, retryableKey = "please retry your request", "retryable-provider-error"
-		case strings.Contains(lastText, "Trigger: connection closed provider error"):
-			retryableError, retryableKey = "Connection closed.", "connection-closed-provider-error"
-		}
-		if retryableKey != "" {
-			if _, loaded := testFauxRetryState.LoadOrStore(retryableKey, true); !loaded {
-				// test/parity/testdata/test-faux-provider.ts sets the error state on its output, then pushes `start` and `error`.
-				builder.partial.StopReason = StopReasonError
-				builder.partial.ErrorMessage = retryableError
-				builder.start()
-				builder.fail(StopReasonError, errors.New(retryableError))
+	go func() {
+		defer crash.Recover()
+		turn.run(func(turn *continuationTurn) {
+			defer builder.produceUnder(turn)()
+			if err := ctx.Err(); err != nil {
+				builder.fail(StopReasonAborted, err)
 				return
 			}
-			builder.textDelta("retry-ok")
-			builder.done(StopReasonStop, nil, "")
-			return
-		}
+			scenario := p.Scenario
+			if scenario == "" {
+				scenario = "parity-basic"
+			}
+			if scenario != "parity-basic" {
+				builder.fail(StopReasonError, fmt.Errorf("test-faux: unsupported scenario %q", scenario))
+				return
+			}
 
-		slowCompactionProbe := os.Getenv("TEST_FAUX_SLOW_COMPACTION") == "1" &&
-			(strings.Contains(lastText, "Create a concise checkpoint of the user's request and the progress shown above.") ||
+			lastText := ""
+			if len(messages) > 0 {
+				lastText = messageText(messages[len(messages)-1])
+			}
+			if strings.Contains(lastText, "TUI_LIVE_STREAM") {
+				for i := 1; i <= 24; i++ {
+					if err := ctx.Err(); err != nil {
+						builder.fail(StopReasonAborted, err)
+						return
+					}
+					builder.textDelta(fmt.Sprintf("LIVE-STREAM-%02d\n", i))
+					if i == 8 && strings.Contains(lastText, "TUI_LIVE_STREAM_PAUSE") {
+						testFauxWait(turn, ctx, time.Second)
+						continue
+					}
+					testFauxWait(turn, ctx, 40*time.Millisecond)
+				}
+				builder.done(StopReasonStop, nil, "")
+				return
+			}
+			// A retryable trigger fails its first request with the provider's wording and answers the retry. "Connection closed." is the gateway
+			// drop Pi 9b88b94e2 (#12093) added to the retryable wordings.
+			retryableError, retryableKey := "", ""
+			switch {
+			case strings.Contains(lastText, "Trigger: retryable provider error"):
+				retryableError, retryableKey = "please retry your request", "retryable-provider-error"
+			case strings.Contains(lastText, "Trigger: connection closed provider error"):
+				retryableError, retryableKey = "Connection closed.", "connection-closed-provider-error"
+			}
+			if retryableKey != "" {
+				if _, loaded := testFauxRetryState.LoadOrStore(retryableKey, true); !loaded {
+					// test/parity/testdata/test-faux-provider.ts sets the error state on its output, then pushes `start` and `error`.
+					builder.partial.StopReason = StopReasonError
+					builder.partial.ErrorMessage = retryableError
+					builder.start()
+					builder.fail(StopReasonError, errors.New(retryableError))
+					return
+				}
+				builder.textDelta("retry-ok")
+				builder.done(StopReasonStop, nil, "")
+				return
+			}
+
+			slowCompactionProbe := os.Getenv("TEST_FAUX_SLOW_COMPACTION") == "1" &&
+				(strings.Contains(lastText, "Create a concise checkpoint of the user's request and the progress shown above.") ||
+					strings.Contains(lastText, "Create a structured context checkpoint summary") ||
+					strings.Contains(lastText, "NEW conversation messages to incorporate into the existing summary"))
+			slowOverflowSummary := os.Getenv("TUI_LIVE_PROBE") == "1" &&
 				strings.Contains(lastText, "Create a structured context checkpoint summary") ||
-				strings.Contains(lastText, "NEW conversation messages to incorporate into the existing summary"))
-		slowOverflowSummary := os.Getenv("TUI_LIVE_PROBE") == "1" &&
-			strings.Contains(lastText, "Create a structured context checkpoint summary") ||
-			strings.Contains(lastText, "Create a structured context checkpoint summary") &&
-				strings.Contains(historyText(messages), "Trigger: overflow error with queued message")
-		// TEST_FAUX_HOLD_COMPACTION holds a /compact summary until the run is
-		// cancelled, so a probe of the in-progress screen captures a steady
-		// state instead of racing a fixed delay. test/parity/testdata/
-		// test-faux-provider.ts does the same for Pi.
-		if os.Getenv("TEST_FAUX_HOLD_COMPACTION") == "1" &&
-			strings.Contains(lastText, "Create a structured context checkpoint summary") {
-			builder.start()
-			testFauxWait(turn, ctx, -1)
-			builder.fail(StopReasonAborted, errors.New("This operation was aborted"))
-			return
-		}
-		if slowCompactionProbe || slowOverflowSummary {
-			builder.start()
-			if testFauxWait(turn, ctx, time.Second) {
+				strings.Contains(lastText, "Create a structured context checkpoint summary") &&
+					strings.Contains(historyText(messages), "Trigger: overflow error with queued message")
+			// TEST_FAUX_HOLD_COMPACTION holds a /compact summary until the run is
+			// cancelled, so a probe of the in-progress screen captures a steady
+			// state instead of racing a fixed delay. test/parity/testdata/
+			// test-faux-provider.ts does the same for Pi.
+			if os.Getenv("TEST_FAUX_HOLD_COMPACTION") == "1" &&
+				strings.Contains(lastText, "Create a structured context checkpoint summary") {
+				builder.start()
+				testFauxWait(turn, ctx, -1)
 				builder.fail(StopReasonAborted, errors.New("This operation was aborted"))
 				return
 			}
-		}
-
-		kind, text, toolCalls := classifyTestFauxRequest(messages)
-		if kind == "text" && text == "over-window-ok" {
-			builder.setUsage(&Usage{Input: 130000, Output: 1000, TotalTokens: 131000})
-		}
-		if !builder.started {
-			// The paired fixture's emitPlan snapshots its initial event before mutating output; native provider reference behavior does not change that fixture contract.
-			initial := builder.partial.Observe()
-			initial.StopReason = StopReasonPending
-			builder.started = true
-			builder.push(StartEvent{Partial: initial})
-		}
-		switch kind {
-		case "text":
-			builder.textDelta(text)
-			builder.done(StopReasonStop, nil, "")
-		case "tool":
-			firstID := p.reserveToolCallIDs(options.SessionID, messages, len(toolCalls))
-			for index, call := range toolCalls {
-				arguments := []byte(call.ArgsJSON)
-				if call.ArgsJSON == "" {
-					arguments, _ = json.Marshal(call.Args)
+			if slowCompactionProbe || slowOverflowSummary {
+				builder.start()
+				if testFauxWait(turn, ctx, time.Second) {
+					builder.fail(StopReasonAborted, errors.New("This operation was aborted"))
+					return
 				}
-				builder.toolCallDelta(streamToolCallDelta{
-					index: index, id: fmt.Sprintf("call_test_faux_%d", firstID+uint64(index)), name: call.Name, argumentsDelta: string(arguments),
-				})
-				// The paired Pi fixture completes each call before emitting the next call's start.
-				builder.endToolCall(index)
 			}
-			builder.done(StopReasonToolUse, nil, "")
-		case "error":
-			builder.start()
-			builder.fail(StopReasonError, errors.New(text))
-		default:
-			builder.fail(StopReasonError, fmt.Errorf("test-faux: unknown kind %q", kind))
-		}
-	})
+
+			kind, text, toolCalls := classifyTestFauxRequest(messages)
+			if kind == "text" && text == "over-window-ok" {
+				builder.setUsage(&Usage{Input: 130000, Output: 1000, TotalTokens: 131000})
+			}
+			if !builder.started {
+				// The paired fixture's emitPlan snapshots its initial event before mutating output; native provider reference behavior does not change that fixture contract.
+				initial := builder.partial.Observe()
+				initial.StopReason = StopReasonPending
+				builder.started = true
+				builder.push(StartEvent{Partial: initial})
+			}
+			switch kind {
+			case "text":
+				builder.textDelta(text)
+				builder.done(StopReasonStop, nil, "")
+			case "tool":
+				firstID := p.reserveToolCallIDs(options.SessionID, messages, len(toolCalls))
+				for index, call := range toolCalls {
+					arguments := []byte(call.ArgsJSON)
+					if call.ArgsJSON == "" {
+						arguments, _ = json.Marshal(call.Args)
+					}
+					builder.toolCallDelta(streamToolCallDelta{
+						index: index, id: fmt.Sprintf("call_test_faux_%d", firstID+uint64(index)), name: call.Name, argumentsDelta: string(arguments),
+					})
+					// The paired Pi fixture completes each call before emitting the next call's start.
+					builder.endToolCall(index)
+				}
+				builder.done(StopReasonToolUse, nil, "")
+			case "error":
+				builder.start()
+				builder.fail(StopReasonError, errors.New(text))
+			default:
+				builder.fail(StopReasonError, fmt.Errorf("test-faux: unknown kind %q", kind))
+			}
+		})
+	}()
 	return builder.stream, nil
 }
 
@@ -269,10 +273,10 @@ func (p *TestFauxProvider) Stream(ctx context.Context, transcript TranscriptCont
 func testFauxWait(turn *continuationTurn, ctx context.Context, d time.Duration) (canceled bool) {
 	executor := turn.executor
 	settled := newContinuationPromise[bool](executor)
-	stop := context.AfterFunc(ctx, func() { executor.postExternal(func() { settled.resolve(true) }) })
+	stop := crash.ContextAfterFunc(ctx, func() { executor.postExternal(func() { settled.resolve(true) }) })
 	defer stop()
 	if d >= 0 {
-		timer := time.AfterFunc(d, func() { executor.postExternal(func() { settled.resolve(false) }) })
+		timer := crash.AfterFunc(d, func() { executor.postExternal(func() { settled.resolve(false) }) })
 		defer timer.Stop()
 	}
 	return awaitContinuation(turn, settled)

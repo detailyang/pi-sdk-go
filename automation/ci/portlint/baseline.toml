@@ -1857,27 +1857,9 @@ snippet = "if loginErr.Error() == errLoginCancelled.Error() {"
 
 [[hit]]
 check = "golifetime"
-file = "ai/auth_store.go"
-func = "InMemoryAuthStorage.withLockAsync"
-snippet = "go s.runPending()"
-
-[[hit]]
-check = "golifetime"
 file = "coding/cli/config_command.go"
 func = "driveConfigSelector"
 snippet = "select {"
-
-[[hit]]
-check = "golifetime"
-file = "coding/cli/stdout_queue.go"
-func = "stdoutQueue.Write"
-snippet = "go q.drain()"
-
-[[hit]]
-check = "golifetime"
-file = "coding/extension/host/inproc/ui_prompt.go"
-func = "Runner.enqueueUIPromptLocked"
-snippet = "go r.drainUIPromptEvents()"
 
 [[hit]]
 check = "golifetime"
@@ -1887,82 +1869,15 @@ snippet = "go func() {"
 
 [[hit]]
 check = "golifetime"
-file = "coding/extension/host/subprocess/host_calls.go"
-func = "callLanes.pushCall"
-snippet = "go l.drain(lane, current)"
-
-[[hit]]
-check = "golifetime"
-file = "coding/extension/host/subprocess/render_proxy.go"
-func = "renderProxyComponent.Render"
-snippet = "go c.requestLoop()"
-
-[[hit]]
-check = "golifetime"
-file = "coding/extension/host/subprocess/render_proxy.go"
-func = "renderProxyComponent.Invalidate"
-snippet = "go c.requestLoop()"
-
-[[hit]]
-check = "golifetime"
-file = "coding/extension/host/subprocess/render_proxy.go"
-func = "renderProxyComponent.SetExpanded"
-snippet = "go c.requestLoop()"
-
-[[hit]]
-check = "golifetime"
-file = "coding/extension/host/subprocess/render_proxy.go"
-func = "renderProxyComponent.SetOutputPad"
-snippet = "go c.requestLoop()"
-
-[[hit]]
-check = "golifetime"
-file = "coding/extension/host/subprocess/tool_render_proxy.go"
-func = "toolRenderProxy.update"
-snippet = "go p.requestLoop()"
-
-[[hit]]
-check = "golifetime"
-file = "coding/extension/host/subprocess/tool_render_proxy.go"
-func = "toolRenderProxy.Render"
-snippet = "go p.requestLoop()"
-
-[[hit]]
-check = "golifetime"
 file = "coding/mcpext/extension.go"
 func = "Extension.waitForDirectServers"
 snippet = "select {"
 
 [[hit]]
 check = "golifetime"
-file = "coding/rpcclient/rpc_client.go"
-func = "RpcClient.Start"
-snippet = "go c.awaitExit(proc)"
-
-[[hit]]
-check = "golifetime"
-file = "coding/session.go"
-func = "NewSession"
-snippet = "go sess.forwardAgentEvents()"
-
-[[hit]]
-check = "golifetime"
 file = "env/daemon/exec.go"
 func = "server.runExec"
 snippet = "select {"
-
-[[hit]]
-check = "golifetime"
-file = "internal/buildprogress/reporter.go"
-func = "New"
-snippet = "go r.animate()"
-
-
-[[hit]]
-check = "golifetime"
-file = "internal/codingagent/interactive_auth.go"
-func = "(decl)"
-snippet = "go func() { _ = command.Wait() }()"
 
 [[hit]]
 check = "golifetime"
@@ -1986,55 +1901,6 @@ snippet = "select {"
 check = "golifetime"
 file = "internal/codingagent/remote_editor.go"
 func = "remoteEventQueue.post"
-snippet = "go func() {"
-
-[[hit]]
-check = "golifetime"
-file = "internal/codingagent/tools/shell_updates.go"
-func = "newShellUpdateScheduler"
-snippet = "go u.run()"
-
-[[hit]]
-check = "golifetime"
-file = "internal/pilock/lock.go"
-func = "acquireWithProbe"
-snippet = "go lock.heartbeat(stale, update)"
-
-
-[[hit]]
-check = "golifetime"
-file = "tui/countdown_timer.go"
-func = "NewCountdownTimer"
-snippet = "go ct.run()"
-
-[[hit]]
-check = "golifetime"
-file = "tui/theme_watcher.go"
-func = "StartThemeWatcher"
-snippet = "go w.run()"
-
-[[hit]]
-check = "gorecover"
-file = "coding/cli/rpc_mode.go"
-func = "serveRPCMode"
-snippet = "go func(id rpcRequestID, command string, excludeFromContext *bool) {"
-
-[[hit]]
-check = "gorecover"
-file = "coding/extension/host/subprocess/host.go"
-func = "Host.handleIncoming"
-snippet = "go func() {"
-
-[[hit]]
-check = "gorecover"
-file = "coding/extension/host/subprocess/retention.go"
-func = "Host.awaitParkAck"
-snippet = "go func() {"
-
-[[hit]]
-check = "gorecover"
-file = "internal/codingagent/interactive_helpers.go"
-func = "InteractiveMode.setupExtensionShortcutListener"
 snippet = "go func() {"
 
 [[hit]]

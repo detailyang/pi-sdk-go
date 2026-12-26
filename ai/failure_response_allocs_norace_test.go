@@ -19,7 +19,7 @@ import (
 // The google count is the one of a timed failure: its request fails before a stream exists, so the module's call stamps the failed stream and its message (apiModuleFailure) and the message always carries durationMs, which costs the value and the copy an observation makes. When the stream was stamped
 // after the request, a millisecond tick inside the request left the message untimed and 217 allocations, and the floor of the mean of 200 requests was 218 in most processes and 219 where the sync.Pool refills after a garbage collection outweighed the untimed requests.
 // The race detector's instrumentation changes the count, so the test runs without it.
-var failedRequestAllocs = map[string]float64{"openai-completions": 212, "openai-responses": 224, "anthropic": 219, "google": 219}
+var failedRequestAllocs = map[string]float64{"openai-completions": 211, "openai-responses": 223, "anthropic": 218, "google": 219}
 
 // failedRequestEnvLookups is the number of process environment lookups each provider's failed-request path makes
 // (os.Getenv allocates 0 on Unix and 2 on Windows for UTF-16 conversion).

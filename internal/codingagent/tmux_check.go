@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodespawn"
 )
 
@@ -24,8 +25,14 @@ func checkTmuxKeyboardSetup() string {
 func tmuxKeyboardSetup(query func(string) string) string {
 	var extKeys, extKeysFormat string
 	var queries sync.WaitGroup
-	queries.Go(func() { extKeys = query("extended-keys") })
-	queries.Go(func() { extKeysFormat = query("extended-keys-format") })
+	queries.Go(func() {
+		defer crash.Recover()
+		extKeys = query("extended-keys")
+	})
+	queries.Go(func() {
+		defer crash.Recover()
+		extKeysFormat = query("extended-keys-format")
+	})
 	queries.Wait()
 
 	// If we couldn't query tmux (timeout, sandbox, etc.), don't warn.

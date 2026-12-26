@@ -9,6 +9,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/extensions/sdk/json"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // renderKeys names the transcript messages and entries the renderers draw for. Pi hands a renderer the same message object on every rebuild, so an
@@ -65,7 +66,7 @@ func (r *renderKeyRegistry) key(conn *Conn, identity *extension.RenderIdentity) 
 	if r.keys[conn] == nil {
 		r.keys[conn] = make(map[weak.Pointer[extension.RenderIdentity]]renderKey)
 	}
-	r.keys[conn][id] = renderKey{key: key, cleanup: runtime.AddCleanup(identity, r.release, renderKeyRelease{identity: id, conn: conn, key: key})}
+	r.keys[conn][id] = renderKey{key: key, cleanup: runtime.AddCleanup(identity, crash.Cleanup(r.release), renderKeyRelease{identity: id, conn: conn, key: key})}
 	return key
 }
 

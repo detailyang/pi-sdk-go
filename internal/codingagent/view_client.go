@@ -11,6 +11,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/coding/uiview"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/imageprocessing"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -351,7 +352,11 @@ func (c *viewClient) wake() {
 		return
 	}
 	if !c.ui.post(c.drain) {
-		go c.ui.postWait(c.ctx, c.drain)
+		ui, ctx := c.ui, c.ctx
+		go func() {
+			defer crash.Recover()
+			ui.postWait(ctx, c.drain)
+		}()
 	}
 }
 
@@ -697,6 +702,8 @@ func (c *viewClient) raise(m *viewMount, d *uiview.IntentDecl, arg json.RawMessa
 	done := viewIntentResult{key: m.key, flight: c.flight, intent: d.Name}
 	plugin, ref, node, att := m.key.plugin, m.ref, d.NodeKey, c.att
 	go func() {
+		defer crash.Recover()
+
 		done.result = c.host.InvokeViewIntentFrom(ctx, att, plugin, ref, node, done.intent, arg)
 		cancel()
 		c.mu.Lock()

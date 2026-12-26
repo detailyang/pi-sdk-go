@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/mcp"
 )
@@ -83,6 +84,8 @@ func (p *authProvider) refresh(ctx context.Context, staleToken string, fetch mcp
 		// A refresh the server answered may have rotated the refresh token, so its answer must be saved: it does not end with the request.
 		runCtx := context.WithoutCancel(ctx)
 		go func() {
+			defer crash.Recover()
+
 			err := p.options.Store.WithRefreshLock(runCtx, func(ctx context.Context) error {
 				return p.refreshLocked(ctx, staleToken, fetch, challenge)
 			})
