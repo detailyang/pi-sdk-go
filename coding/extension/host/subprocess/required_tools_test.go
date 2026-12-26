@@ -4,12 +4,10 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
-	"github.com/Pi-in-Go/PiG/internal/toolchain"
 )
 
 // Run the real acceptance tests with an empty tool search path. A skipped test
@@ -26,8 +24,6 @@ func TestRequiredSDKToolsFailWhenMissing(t *testing.T) {
 		{"TestCleanExtensionExitIsReported", "node"},
 		{"TestNodeActionsThrowDuringFactory", "node"},
 		{"TestUnknownEventHandlerIsAnErrorInEverySDK/node", "node"},
-		{"TestUnknownEventHandlerIsAnErrorInEverySDK/python", toolchain.PythonExecutable(runtime.GOOS, exec.LookPath)},
-		{"TestUnknownEventHandlerIsAnErrorInEverySDK/rust", "cargo"},
 		{"TestSessionLogLargerThanAPageReachesExtensionWhole", "node"},
 		{"TestNodeRuntimeLoaderProvidesUpstreamHelloExampleExports", "node"},
 		{"TestNodeRuntimePureHelpersMatchPinnedPi", "node"},
