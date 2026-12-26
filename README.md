@@ -4,6 +4,8 @@
 
 pi-sdk-go is a fork of [PiG](https://github.com/Pi-in-Go/PiG) trimmed down to the Go SDK that swarm uses to run Pi sessions in-process. It keeps PiG’s original module path so existing imports and Go types stay compatible.
 
+[Review upstream changes](https://github.com/detailyang/pi-sdk-go/compare/main...Pi-in-Go:PiG:main) to see commits on `Pi-in-Go/PiG` that this SDK’s `main` branch does not yet include.
+
 ## Use from Go
 
 Keep the existing imports and set the replacement in the consuming module.
