@@ -31,8 +31,6 @@ func nativeBuiltInExtensions(settings *codingagent.SettingsManager, session *ses
 	}
 	options.ConfigureMcp(agentDir, codingagent.ConfigDirName(), codingagent.OpenBrowser, codingagent.CopyToClipboard)
 	options.SetSession(session) // pig additive (D671): the servers of an embedded session run with its environment.
-	// pig additive (D202): a closed Piglet Binary starts no server from the user or project mcp.json.
-	options.RefuseMcpConfigFiles(pigletBinaryMcpConfigRefusal(currentPigletBinary()))
 	// pig additive (D92): a Binary without llama.cpp has no llama.cpp entry.
 	inline := llamaInlineExtensions()
 	for _, entry := range builtin.All(options) {

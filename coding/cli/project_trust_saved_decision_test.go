@@ -123,7 +123,6 @@ func TestStartupBuildHonorsASavedDecisionForAProjectWithoutTrustRequiringResourc
 				settingsManager: settings, settingsDiagnostics: codingagent.CollectSettingsDiagnostics(settings),
 				startupUIOptions: startupUIOptions(flags, false, cwd, agentDir, settings),
 				trustStore:       store, trustByCWD: map[string]bool{},
-				stageExtensionSDKs: func() error { return nil },
 			}
 			build, err := builder.buildResources(t.Context(), cliBuildInput{CWD: cwd, Startup: true})
 			if err != nil {

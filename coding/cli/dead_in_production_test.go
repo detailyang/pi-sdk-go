@@ -19,13 +19,6 @@ func pathToExtConfig(path string) (subprocess.ExtConfig, bool) {
 	return configs[0], true
 }
 
-func resetAutomaticExtensionCacheGC() {
-	extensionCacheGC.mu.Lock()
-	defer extensionCacheGC.mu.Unlock()
-	extensionCacheGC.scheduled, extensionCacheGC.configs = false, nil
-	extensionCacheGC.started, extensionCacheGC.cancel, extensionCacheGC.done = false, nil, nil
-}
-
 func (c headlessCommandCatalog) routePrompt(ctx context.Context, message string) (string, bool) {
 	if name, args, ok := c.extensionCommand(message); ok {
 		return "", c.executeCommand(ctx, name, args)

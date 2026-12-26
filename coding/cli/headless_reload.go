@@ -8,7 +8,6 @@ import (
 	"os"
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
-	"github.com/Pi-in-Go/PiG/coding/extension/pigsdk"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
 
@@ -28,10 +27,6 @@ func (b *cliRuntimeBuilder) reloadBuildResources(build *cliBuild) error {
 // reloadBuildExtensions loads the build's extensions again and returns them in load order. The host reloads the file extensions on its own transaction; the built-in extensions load after them (resource-loader.ts:703-735). owner is the context the reloaded extension processes live under: a call's context ends with its command, which must not stop the extensions its reload started.
 func (b *cliRuntimeBuilder) reloadBuildExtensions(owner context.Context, build *cliBuild) ([]extension.Extension, error) {
 	if host := build.Host; host != nil {
-		// A reload recompiles out-of-tree extensions, so stage the embedded SDKs first, as startup does.
-		if err := pigsdk.EnsureSynced(codingagent.ConfigRoot()); err != nil {
-			fmt.Fprintf(os.Stderr, "extension SDK staging: %v\n", err)
-		}
 		// Pi flushes the reloaded factories' provider registrations after every factory has finished, so no Provider callback runs while a later extension still loads.
 		release := build.Services.Registry().HoldRegistrationRefresh()
 		reloaded, err := host.Reload(owner)

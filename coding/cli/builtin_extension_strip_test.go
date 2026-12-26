@@ -7,7 +7,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 
-	piglet "github.com/Pi-in-Go/PiG/coding/piglet"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
 )
@@ -26,9 +25,6 @@ func TestStrippedBuiltinExtensionPathsAreFilteredSilently(t *testing.T) {
 	}{
 		{"stock", func(*Args) func() { return func() {} }, []string{"builtin:mcp", "builtin:missing", "builtin:llama.cpp", "builtin:codemode", "builtin:tool-search"}},
 		{"compiled out", func(*Args) func() { return pigstrip.Strip(pigstrip.ListExtensions, "mcp") }, []string{"builtin:missing", "builtin:llama.cpp", "builtin:codemode", "builtin:tool-search"}},
-		{"piglet strip list", func(flags *Args) func() {
-			return applyPigletStrip(&piglet.Piglet{Name: "lean", Strip: &piglet.StripSpec{Extensions: []string{"mcp"}}}, flags)
-		}, []string{"builtin:missing", "builtin:llama.cpp", "builtin:codemode", "builtin:tool-search"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, cwd, agentDir := resourceExtensionFixture(t)
@@ -54,7 +50,7 @@ func withoutCompiledOutBuiltins(paths []string) []string {
 // Piglet strips it at runtime (the inline list still has it; the path filter drops it) or the Binary compiled it out
 // (absent from the inline list and recorded in pigstrip). An unknown name still fails with Pi's message.
 func TestStrippedExplicitBuiltinLoadsNothingAndReportsNoError(t *testing.T) {
-	strip := &piglet.StripSpec{Extensions: []string{"codemode", "tool-search", "mcp", "pig-login"}}
+	stripped := []string{"codemode", "tool-search", "mcp", "pig-login"}
 	explicit := []string{"builtin:codemode", "builtin:tool-search", "builtin:mcp", "builtin:pig-login", "builtin:missing"}
 	unknown := []extensionSetError{{Path: "builtin:missing", Error: "Unknown built-in extension: builtin:missing"}}
 	for _, tc := range []struct {
@@ -63,15 +59,12 @@ func TestStrippedExplicitBuiltinLoadsNothingAndReportsNoError(t *testing.T) {
 		flags  Args
 		strip  func(*Args) func()
 	}{
-		{"runtime strip", slices.Clone(builtInExtensions), Args{NoExtensions: true, Extensions: explicit}, func(flags *Args) func() {
-			return applyPigletStrip(&piglet.Piglet{Name: "lean", Strip: strip}, flags)
-		}},
 		{"compiled out", slices.DeleteFunc(slices.Clone(builtInExtensions), func(entry extension.InlineExtension) bool {
 			named, ok := entry.(extension.NamedInlineExtension)
-			return ok && named.Builtin && slices.Contains(strip.Extensions, named.Name)
+			return ok && named.Builtin && slices.Contains(stripped, named.Name)
 		}), Args{NoExtensions: true, Extensions: explicit}, func(*Args) func() {
 			var undo []func()
-			for _, name := range strip.Extensions {
+			for _, name := range stripped {
 				undo = append(undo, pigstrip.Strip(pigstrip.ListExtensions, name))
 			}
 			return func() {

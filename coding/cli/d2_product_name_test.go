@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"os"
 	"strings"
-	"testing"
 )
 
 // d2ProductNameTexts maps the fragments of Pi's messages that name the product to PiG's (D2, "Product name in messages",
@@ -28,20 +26,3 @@ func d2Text(piText string) string {
 }
 
 // The help names PiG's variables; Pi's PI_ names keep working and are not listed.
-func TestHelpNamesPigEnvironmentVariables(t *testing.T) {
-	data, err := os.ReadFile("help_upstream.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	help := string(data)
-	for _, want := range []string{"(same as PIG_OFFLINE=1)\n", "\n  PIG_OFFLINE  ", "\n  PIG_SELF_UPDATE_COMMAND  "} {
-		if !strings.Contains(help, want) {
-			t.Errorf("help_upstream.txt lacks %q", want)
-		}
-	}
-	for line := range strings.SplitSeq(help, "\n") {
-		if strings.HasPrefix(line, "  PI_") || strings.Contains(line, "PI_OFFLINE") {
-			t.Errorf("help_upstream.txt names a PI_ variable: %q", line)
-		}
-	}
-}

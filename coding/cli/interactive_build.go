@@ -7,15 +7,12 @@ import (
 	"github.com/Pi-in-Go/PiG/coding"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
-	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
 	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // interactiveRuntime adapts *coding.Runtime to the Session replacement contract of InteractiveMode.
 type interactiveRuntime struct {
 	rt *coding.Runtime
-	// embedded: the program goes on after the session (pig additive (D671)).
-	embedded bool
 }
 
 func (r interactiveRuntime) NewSession(ctx context.Context, options *extension.NewSessionOptions) (extension.CancelledResult, error) {
@@ -54,38 +51,16 @@ func (r interactiveRuntime) EmitQuitShutdown() { r.rt.EmitQuitShutdown() }
 
 // EmitQuitShutdownAfterStop is the dispose of the quit by keys, which runs after the TUI stopped (Pi: this.stop(), then `await this.runtimeHost.dispose()`, interactive-mode.ts shutdown).
 func (r interactiveRuntime) EmitQuitShutdownAfterStop() {
-	if r.embedded {
-		r.rt.EmitQuitShutdownEmbedded(func() {
-			session := r.rt.Session()
-			session.Dispose()
-			if host := session.ExtensionHost(); host != nil {
-				go func() { //portlint:allow golifetime ends once the extension processes are killed; it is on its own because the host's shutdown joins the goroutine that reports the drained loop
-					defer crash.Recover()
-					host.TerminateProcesses()
-				}()
-			}
-		})
-		return
-	}
-	r.rt.EmitQuitShutdownAfterInputEnd(func() { exitAtDrainedQuit(r.rt.Session()) })
-}
-
-// exitAtDrainedQuit ends the process as Pi's ends when its event loop empties under the pending dispose of a quit: status 0, with no session_shutdown and no resume hint (the dispose never returns).
-// pig additive (D19): Pi's extensions end with its process. Here the Session stops persisting first, because ending the extension processes fails the pending request with an error of the host's own, which Pi's process never produces; then the extension hosts end by their normal shutdown (stopStartupExtensions, the close main defers), and TerminateProcesses ends what a replaced Session's host still runs, as the RPC exit does.
-func exitAtDrainedQuit(session *coding.Session) {
-	// The report arrives on a goroutine of the extension host, which the host's shutdown joins, so the exit runs apart from it.
-	go func() { //portlint:allow golifetime the goroutine ends in the process exit (exitProcess), as Pi's loop-drain exit ends the process
-		defer crash.Recover()
+	r.rt.EmitQuitShutdownEmbedded(func() {
+		session := r.rt.Session()
 		session.Dispose()
-		stopStartupExtensions()
 		if host := session.ExtensionHost(); host != nil {
-			host.TerminateProcesses()
+			go func() { //portlint:allow golifetime ends once the extension processes are killed; it is on its own because the host's shutdown joins the goroutine that reports the drained loop
+				defer crash.Recover()
+				host.TerminateProcesses()
+			}()
 		}
-		// Pi interactive-mode.ts:4569-4571 (31b407dc63, #11889) kills tracked detached shells right before process.exit:
-		// a drained quit skips InteractiveMode.Stop, so a running `!` command would otherwise outlive exitProcess(0).
-		tools.KillTrackedDetachedChildren()
-		exitProcess(0)
-	}()
+	})
 }
 
 func (r interactiveRuntime) SetBeforeQuitDispose(settle func()) { r.rt.SetBeforeQuitDispose(settle) }
@@ -176,10 +151,7 @@ func (b *cliRuntimeBuilder) interactiveReplacement(build *cliBuild, session *cod
 		PromptPaths:             build.PromptPaths,
 		CLIPromptTemplatePaths:  additionalPromptTemplatePaths(build.ResourceFlags),
 		ThemePaths:              build.ThemePaths,
-		BundledThemes:           pigletBundledThemes(b.activePiglet),
-		KeybindingDefaults:      pigletKeybindingDefaults(b.activePiglet),
 		SkillPaths:              build.SkillInputs,
-		LoadSkills:              pigletSkillLoader(b.activePiglet, build.CWD, b.agentDir),
 		Skills:                  build.skills(),
 		SkillDiagnostics:        build.SkillLoad.Diagnostics,
 		ContextFiles:            build.ContextFiles,

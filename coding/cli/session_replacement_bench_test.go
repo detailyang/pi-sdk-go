@@ -48,7 +48,6 @@ func benchReplacementBuilder(b testing.TB, extensions int) (*cliRuntimeBuilder, 
 		settingsManager: settings, settingsDiagnostics: codingagent.CollectSettingsDiagnostics(settings),
 		startupUIOptions: startupUIOptions(flags, false, cwd, agentDir, settings),
 		trustStore:       codingagent.NewProjectTrustStore(agentDir), trustByCWD: map[string]bool{},
-		stageExtensionSDKs: func() error { return nil },
 	}
 	return builder, cwd, agentDir
 }

@@ -46,7 +46,7 @@ func TestResourceLoaderUpstreamPackageMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := reloadResourceSnapshotProvider(cwd, agentDir, sm, Args{}, nil)()
-	skills, err := resolveAndLoadSkills(nil, snapshot.SkillPaths)
+	skills, err := resolveAndLoadSkills(snapshot.SkillPaths)
 	if err != nil {
 		t.Fatal(err)
 	}

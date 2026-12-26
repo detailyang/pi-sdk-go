@@ -215,6 +215,5 @@ func newCLIGlobTestBuilder(t *testing.T, f packageProcessFixture, args ...string
 		settingsManager: f.settings, settingsDiagnostics: codingagent.CollectSettingsDiagnostics(f.settings),
 		startupUIOptions: startupUIOptions(flags, false, f.cwd, f.agent, f.settings),
 		trustStore:       codingagent.NewProjectTrustStore(f.agent), trustByCWD: map[string]bool{},
-		stageExtensionSDKs: func() error { return nil },
 	}
 }

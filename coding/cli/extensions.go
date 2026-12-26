@@ -19,7 +19,6 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/fusepack"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
-	"github.com/Pi-in-Go/PiG/coding/extension/pigsdk"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/sessionenv"
 	"github.com/Pi-in-Go/PiG/internal/shellconfig"
@@ -86,7 +85,7 @@ func normalizeRuntimeExtensionConfigs(configs []subprocess.ExtConfig) []subproce
 	return withFusedExtensionConfigs(fusepack.FusedConfigs(), configs, fusepack.BakedSource)
 }
 
-// withFusedExtensionConfigs puts the Binary's fused extensions ahead of configs, less the ones an overlay removed (D202).
+// withFusedExtensionConfigs combines compiled-in and file extensions.
 //
 // pig additive (D31): for a member the Binary baked a source digest for (bakedSource; `build.fusedReload: source`), the first
 // configuration of the member's name that carries a source takes the member's place, so the host has one configuration of that name
@@ -94,9 +93,6 @@ func normalizeRuntimeExtensionConfigs(configs []subprocess.ExtConfig) []subproce
 func withFusedExtensionConfigs(fused, configs []subprocess.ExtConfig, bakedSource func(name string) bool) []subprocess.ExtConfig {
 	all := make([]subprocess.ExtConfig, 0, len(configs)+len(fused))
 	for _, cfg := range fused {
-		if droppedBinaryMembers[cfg.Name] {
-			continue
-		}
 		if bakedSource != nil && bakedSource(cfg.Name) {
 			if i := slices.IndexFunc(configs, func(candidate subprocess.ExtConfig) bool {
 				return candidate.Name == cfg.Name && candidate.Source != ""
@@ -128,13 +124,9 @@ func enableViews() {
 	subprocess.EnableTuiAltScreens()
 }
 
-func newSubprocessExtensionHost(cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, cells *subprocess.CellRegistry, session *sessionenv.Session) (*subprocess.Host, *subprocess.UIBridge) {
+func newSubprocessExtensionHost(cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, session *sessionenv.Session) (*subprocess.Host, *subprocess.UIBridge) {
 	host := subprocess.NewHostWithConfigRoot(cwd, codingagent.ConfigRoot())
 	host.SetSession(session) // pig additive (D671)
-	if cells != nil {
-		// pig additive (D232): a --listen server's Hosts share cell processes.
-		host.ShareCells(cells)
-	}
 	// Create UIBridge: starts with NoopUIContext. The real UIContext is wired
 	// in interactive mode after the TUI is created. Widget pushes still work
 	// (cached by PushProxy); UI method calls return noop results until the
@@ -158,7 +150,6 @@ func newSubprocessExtensionHost(cwd string, mode extension.ExtensionMode, regist
 	// Refuse to compile an extension against a staged SDK that does not match
 	// this binary. Without it a stale stage silently reintroduces bugs the
 	// running pig already fixed.
-	host.Builder().SetStagedSDKVerifier(pigsdk.VerifyStaged(codingagent.ConfigRoot()))
 	if registry != nil {
 		bindProviderRegistry(host, registry)
 	}
@@ -222,33 +213,31 @@ func ensureReloadableExtensionHost(host *subprocess.Host, bridge *subprocess.UIB
 	if host != nil || noExtensions {
 		return host, bridge
 	}
-	host, bridge = newSubprocessExtensionHost(cwd, extension.ModeTUI, registry, nil, session)
+	host, bridge = newSubprocessExtensionHost(cwd, extension.ModeTUI, registry, session)
 	setExtensionConfigLoader(host, nil, reloadConfigs)
 	return host, bridge
 }
 
-func loadFinalSubprocessExtensions(ctx context.Context, cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, configs []subprocess.ExtConfig, embedded []subprocess.EmbeddedCell, reloadConfigs func() []subprocess.ExtConfig, preloaded *startupExtensionSet, beforeStart func(needsStagedSDK bool)) ([]extension.Extension, *subprocess.Host, *subprocess.UIBridge, []error) {
+func loadFinalSubprocessExtensions(ctx context.Context, cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, configs []subprocess.ExtConfig, embedded []subprocess.EmbeddedCell, reloadConfigs func() []subprocess.ExtConfig, preloaded *startupExtensionSet, beforeStart func()) ([]extension.Extension, *subprocess.Host, *subprocess.UIBridge, []error) {
 	return loadSubprocessExtensionSet(ctx, cwd, mode, registry, normalizeRuntimeExtensionConfigs(configs), embedded, reloadConfigs, preloaded, beforeStart)
 }
 
 // loadSubprocessExtensionSet loads configs as given, without adding the Binary's fused extensions.
-func loadSubprocessExtensionSet(ctx context.Context, cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, configs []subprocess.ExtConfig, embedded []subprocess.EmbeddedCell, reloadConfigs func() []subprocess.ExtConfig, preloaded *startupExtensionSet, beforeStart func(needsStagedSDK bool)) ([]extension.Extension, *subprocess.Host, *subprocess.UIBridge, []error) {
+func loadSubprocessExtensionSet(ctx context.Context, cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, configs []subprocess.ExtConfig, embedded []subprocess.EmbeddedCell, reloadConfigs func() []subprocess.ExtConfig, preloaded *startupExtensionSet, beforeStart func()) ([]extension.Extension, *subprocess.Host, *subprocess.UIBridge, []error) {
 	if len(configs) == 0 && len(embedded) == 0 && (preloaded == nil || preloaded.host == nil) {
 		return nil, nil, nil, nil
 	}
-	// What only an extension reads (the staged SDKs, the docs bundle) is written before this load starts one.
 	if beforeStart != nil {
-		beforeStart(loadNeedsStagedSDK(configs, embedded, preloaded))
+		beforeStart()
 	}
 
 	var host *subprocess.Host
 	var bridge *subprocess.UIBridge
-	var cells *subprocess.CellRegistry
 	if preloaded != nil {
-		host, bridge, cells = preloaded.host, preloaded.bridge, preloaded.cells
+		host, bridge = preloaded.host, preloaded.bridge
 	}
 	if host == nil {
-		host, bridge = newSubprocessExtensionHost(cwd, mode, registry, cells, sessionenv.From(ctx))
+		host, bridge = newSubprocessExtensionHost(cwd, mode, registry, sessionenv.From(ctx))
 	}
 	setExtensionConfigLoader(host, configs, reloadConfigs)
 
@@ -273,23 +262,8 @@ func loadSubprocessExtensionSet(ctx context.Context, cwd string, mode extension.
 		preloaded.host, preloaded.bridge = host, bridge
 		preloaded.configs = append([]subprocess.ExtConfig(nil), configs...)
 	}
-	scheduleAutomaticExtensionCacheGC(configs)
 
 	return loaded, host, bridge, loadErrs
-}
-
-// loadNeedsStagedSDK reports whether a load reads the staged SDKs. Source extensions build against them, and an embedded cell is started from
-// the Binary's cell pack. An extension fused into a Piglet Binary runs in this process from its compiled factory, so a Binary whose only
-// extensions are fused stages nothing before its first prompt.
-// pig additive (D31): a fused extension needs no staged SDK.
-func loadNeedsStagedSDK(configs []subprocess.ExtConfig, embedded []subprocess.EmbeddedCell, preloaded *startupExtensionSet) bool {
-	if len(embedded) > 0 {
-		return true
-	}
-	if slices.ContainsFunc(configs, func(cfg subprocess.ExtConfig) bool { return !subprocess.RunsFused(cfg) }) {
-		return true
-	}
-	return preloaded != nil && slices.ContainsFunc(preloaded.configs, func(cfg subprocess.ExtConfig) bool { return !subprocess.RunsFused(cfg) })
 }
 
 // startupExtensionSet owns the pre-trust host until the final extension set has
@@ -298,8 +272,6 @@ type startupExtensionSet struct {
 	host    *subprocess.Host
 	bridge  *subprocess.UIBridge
 	configs []subprocess.ExtConfig
-	// cells is the registry the host this set creates shares cell processes through; a --listen server sets it (pig additive (D232)).
-	cells *subprocess.CellRegistry
 }
 
 func (s *startupExtensionSet) close() {
@@ -307,8 +279,6 @@ func (s *startupExtensionSet) close() {
 		s.host.Shutdown("quit")
 	}
 }
-
-var stopStartupExtensions = func() {}
 
 // flushExtensionHostRegistrations applies the registrations host's extensions queued while they loaded, as Pi's createAgentSessionServices does after it loads extensions (agent-session-services.ts:157-193): the provider registrations apply first, then the native providers and the virtual models, so --model and a restored selection can name them. Each failed registration becomes the error diagnostic `Extension "<path>" error: <message>` and the extension stays loaded. The provider and native provider actions the host already bound keep serving later registrations (they start the registration refresh); the registry's own bind where the host bound none. Later registrations apply at once and return their error to the extension (runner.ts:497-541). A nil host has nothing to bind.
 func flushExtensionHostRegistrations(host *subprocess.Host, registry *coding.ModelRegistry) []codingagent.AgentSessionRuntimeDiagnostic {

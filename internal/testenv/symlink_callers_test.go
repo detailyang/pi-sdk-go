@@ -101,9 +101,6 @@ var fileSymlinkCallers = map[string]string{
 	"internal/codingagent/tools/mutation_queue_alias_test.go::mutationAlias":                                                   "file link; the control case of D190 links one file to its target, which Pi's realpath key already shares",
 	"internal/installchange/installchange_test.go::TestTrackerFollowsASymlinkedExecutable":                                     "file link; the tracked install is an executable file reached through a link",
 	"coding/cli/pi_shim_test.go::piTestBin":                                                                                    "file link; on non-Windows the test symlinks a pi command name in a temporary PATH directory to a fake executable file",
-	"coding/cli/self_update_contract_test.go::TestStandaloneUpdateLocksThroughReceiptRollback":                                 "file link; the Windows branch returns first",
-	"coding/cli/self_update_npm_registry_test.go::isolatedNpmBin":                                                              "file link",
-	"coding/cli/self_update_npm_registry_test.go::TestIsolatedNpmBinBypassesVersionManagerWrapper":                             "file link",
 	"internal/pioracle/bin_test.go::bundledOracle":                                                                             "file link; npm's node_modules/.bin/pi links to the bundle's cli.js, and the check reads the bundle pi runs through that link (the callers skip on Windows)",
 	"coding/extension/host/runtimecell/cache_identity_test.go::TestPublishedEntryRejectsForeignIdentity":                       "file link",
 	"coding/mcpext/connection_test.go::TestMCPConnectionsExpandsTildeInTheCommandArgumentsAndCwdOfStdioServers":                "file link; the test skips on Windows",
@@ -111,7 +108,6 @@ var fileSymlinkCallers = map[string]string{
 	"coding/packagecontent/packagecontent_test.go::TestValidateRejectsSymlinkedManifest":                                       "file link",
 	"coding/extension/host/runtimecell/hash_go_module_single_read_test.go::writeSyntheticModule":                               "file link; the golden digest covers a link to a file (the caller skips on Windows)",
 	"internal/atomicfile/atomicfile_windows_test.go::TestWindowsWriteFileFollowsASymbolicLink":                                 "file link; the write follows a link to a file and the link stays a link",
-	"coding/piglet/release/store_security_test.go::TestInventoryRejectsManagedSymlinkAncestors":                                "file link; the directory case uses RequireDirectoryLink",
 	"internal/codingagent/context_files_oracle_test.go::compareContextTrees":                                                   "file link; a context file reached through a link",
 	"internal/codingagent/skills_oracle_test.go::skillFixture":                                                                 "file link and a link to a missing target",
 	"internal/codingagent/prompt_templates_oracle_test.go::promptFixture":                                                      "file link and a link to a missing target",
@@ -146,7 +142,6 @@ var fileSymlinkCallers = map[string]string{
 	"coding/mcpext/storage_create_race_internal_test.go::TestFileAuthStorageBackendCreatesOwnerOnlyAndFollowsDanglingSymlink":  "dangling file link; the create must follow the link and create its target file, which a junction cannot express",
 	"coding/discover_extensions_test.go::TestDiscoverExtensionPathsLoadsConfiguredSymlinkToDiscoveredExtensionOnce":            "file link; alias.ts links to the discovered extensions/foo.ts file",
 	"internal/codingagent/context_files_symlink_test.go::TestLoadProjectContextFilesSameFileThroughDifferentPaths":             "file link; the directory case uses RequireDirectoryLink",
-	"coding/piglet/secrets_hardening_test.go::TestResolveSecretFileHardening":                                                  "file link; the test verifies ResolveRequiredSecrets rejects a symlinked secret file (skipped on Windows)",
 }
 
 // Windows-building tests keep Symlink for file links only, so the directory-link behavior they exercise runs on a stock Windows host.

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
-
 	"github.com/Pi-in-Go/PiG/coding"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
@@ -446,41 +444,6 @@ func parseArgs(args []string) Args {
 	return flags
 }
 
-//go:embed help_upstream.txt
-var upstreamHelp string
-
-// pigCommands are PiG's additive top-level commands. Pi's own commands are in
-// upstreamHelp.
-const pigCommands = `PiG Commands:
-  pig login [provider]          Sign in to a provider
-  pig logout [provider]         Sign out of a provider
-  pig piglet <command>          List, show, validate, and build Piglets (run without arguments for usage)
-  pig package <command>         List, validate, and publish Packages
-  pig extension init <path>     Create a Go, Python, Rust, or Lisp extension
-  pig extension upgrade         Rewrite Go extensions written for an older SDK
-  pig reload                    Stage the extension SDKs and drop builds an older SDK produced
-  pig setup [go|container]      Show or install the toolchains that extensions and Piglet builds use
-  pig verify [path...]          Verify this binary, downloads, installed Packages, and Resources
-  pig status [--json]           Show Resources, Packages, and Piglets
-  pig docs [show <topic>]       Read the local PiG documentation
-  pig version                   Show PiG, pinned Pi, Go, and platform versions
-  pig diagnose                  Show resolved configuration and binary identity
-
-PiG Options:
-  --piglet <name|path>           Run the named Piglet, or the Piglet file at path; a Piglet Binary
-                                 merges it onto its own Piglet as an extends child unless built with build.closed
-  --no-stdin                     Ignore piped stdin (for a stdin pipe that never closes)
-  --pi-shim=pig|pi|off           Resolve child commands named pi to this binary (pig), upstream Pi (pi),
-                                 or leave PATH alone (off, default). Overrides PIG_PI_SHIM.
-  --listen <path>                Serve one RPC session per connection on the Unix socket at path (with --mode rpc);
-                                 every session has its own extension processes
-  --listen-share-extensions      With --listen, let the sessions share extension processes. WARNING: module-level
-                                 and package-level extension state is then shared between sessions
-
-PiG keeps its configuration in ~/.pig and never reads or writes ~/.pi.
-
-`
-
 // setUnknownFlag records a flag the core parser does not claim; a repeated name keeps its first position, as a Map does.
 func (f *Args) setUnknownFlag(name string, value any) {
 	if _, seen := f.UnknownFlags[name]; !seen {
@@ -503,11 +466,6 @@ func (f Args) extensionFlagValues() []coding.ExtensionFlagValue {
 	}
 	return values
 }
-
-// extensionFlagsNote is the help paragraph Pi's printHelp follows with the "Extension CLI Flags:" section (args.ts:333).
-const extensionFlagsNote = "Extensions can register additional flags (e.g., --plan from plan-mode extension).\n\n"
-
-var helpHeader = lazyregexp.New(`^[A-Z][A-Za-z ]*:$`)
 
 // validateForkFlags mirrors upstream main.ts validateForkFlags: --fork
 // cannot be combined with --session, --continue, --resume or --no-session.

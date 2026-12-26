@@ -5,9 +5,7 @@ package cli
 import (
 	"bytes"
 	"reflect"
-	"regexp"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -94,35 +92,5 @@ func TestUseThemeExplicitEmptyIsNotOmitted(t *testing.T) {
 	}
 	if omitted := parseArgs(nil); omitted.UseTheme != nil {
 		t.Fatalf("omitted UseTheme = %q, want nil", *omitted.UseTheme)
-	}
-}
-
-// Every option in Pi's help must be one PiG parses; a listed option that PiG
-// ignores would be a false claim.
-func TestHelpListsOnlyOptionsPiGParses(t *testing.T) {
-	option := regexp.MustCompile(`(?m)^  (--[a-z][a-z-]*)(?:, (-[a-z]+))?(?: <[^>]+>)?`)
-	values := map[string]string{"--mode": "json", "--tui-mode": "regular", "--thinking": "low"}
-	for _, match := range option.FindAllStringSubmatch(upstreamHelp, -1) {
-		name := match[1]
-		if name == "--help" || name == "--version" || name == "--agent-dir" {
-			continue
-		}
-		args := []string{name}
-		if strings.Contains(match[0], "<") {
-			value := values[name]
-			if value == "" {
-				value = "value"
-			}
-			args = append(args, value)
-		} else if value, ok := values[name]; ok {
-			args = append(args, value)
-		}
-		flags := parseArgs(args)
-		if _, unknown := flags.UnknownFlags[strings.TrimPrefix(name, "--")]; unknown {
-			t.Errorf("help lists %s but parseArgs treats it as an extension flag", name)
-		}
-		for _, diagnostic := range flags.Diagnostics {
-			t.Errorf("help lists %s but parseArgs reports %q", name, diagnostic.Message)
-		}
 	}
 }

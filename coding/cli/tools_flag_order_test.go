@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -42,7 +40,6 @@ func buildToolOrderRuntime(t *testing.T, args ...string) *cliBuild {
 		settingsManager: settings, settingsDiagnostics: codingagent.CollectSettingsDiagnostics(settings),
 		startupUIOptions: startupUIOptions(flags, false, cwd, agentDir, settings),
 		trustStore:       codingagent.NewProjectTrustStore(agentDir), trustByCWD: map[string]bool{},
-		stageExtensionSDKs: func() error { return nil },
 	}
 	build, err := builder.buildResources(t.Context(), cliBuildInput{CWD: cwd})
 	if err != nil {
@@ -62,30 +59,4 @@ func buildToolOrderRuntime(t *testing.T, args ...string) *cliBuild {
 		t.Fatal(err)
 	}
 	return build
-}
-
-// toolOrderAPIs are the provider shapes whose requests the tool order tests read.
-var toolOrderAPIs = []struct {
-	name     string
-	provider func(*testing.T) *scopeProvider
-}{
-	{"openai-completions", newScopeProvider},
-	{"anthropic-messages", newAnthropicScopeProvider},
-}
-
-// toolOrderFixture writes a Stock PiG home whose models.json points the fake model at provider with api, and an
-// extension, scoped.mjs, that registers scoped_tool. It returns the home and the extension's directory.
-func toolOrderFixture(t *testing.T, provider *scopeProvider, api string) (home, dir string) {
-	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	home, dir = filepath.Join(root, "home"), filepath.Join(root, "work")
-	writeStartupFixtureFile(t, filepath.Join(home, "agent", "models.json"), fmt.Sprintf(`{"providers":{"fake":{"baseUrl":%q,"api":%q,"apiKey":"synthetic-test-key","models":[{"id":"fake","name":"Fake","reasoning":false,"input":["text"],"contextWindow":128000,"maxTokens":1024,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}`, provider.url, api))
-	writeStartupFixtureFile(t, filepath.Join(dir, "scoped.mjs"), `export default function (pi) {
-  pi.registerTool({ name: "scoped_tool", label: "Scoped", description: "scoped", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [{ type: "text", text: "ok" }] }) });
-}
-`)
-	return home, dir
 }

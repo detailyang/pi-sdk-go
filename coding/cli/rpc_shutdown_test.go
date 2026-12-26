@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -269,48 +268,6 @@ func TestRPCShutdownTriggers(t *testing.T) {
 		h.shutdown.requested()
 		expect(t, h, "detach", "dispose", "flush", "exit 000")
 	})
-	t.Run("SIGTERM exits 143 without a flush", func(t *testing.T) {
-		h := newHarness(false)
-		h.shutdown.signal(syscall.SIGTERM)
-		expect(t, h, "detach", "dispose", "exit 143")
-	})
-	t.Run("another signal flushes and exits 128 plus its number", func(t *testing.T) {
-		h := newHarness(false)
-		h.shutdown.signal(syscall.SIGINT)
-		expect(t, h, "detach", "dispose", "flush", "exit 130")
-	})
-	t.Run("a single signal during a dispose does not interrupt it", func(t *testing.T) {
-		h := newHarness(true)
-		done := disposing(t, h, func() { h.shutdown.inputEnd() })
-		if h.shutdown.signal(syscall.SIGTERM) {
-			t.Fatal("the signal started a second shutdown")
-		}
-		expect(t, h)
-		close(h.release)
-		<-done
-		expect(t, h, "flush", "exit 000")
-	})
-	t.Run("a repeated signal during a dispose exits at once", func(t *testing.T) {
-		h := newHarness(true)
-		done := disposing(t, h, func() { h.shutdown.inputEnd() })
-		h.shutdown.repeatedSignal(syscall.SIGTERM)
-		expect(t, h, "exit 143")
-		close(h.release)
-		<-done
-		// The process ended at the first exit; the dispose finishing afterwards neither flushes nor exits again.
-		expect(t, h)
-	})
-	t.Run("stdin end during a signal dispose does not interrupt it", func(t *testing.T) {
-		h := newHarness(true)
-		done := disposing(t, h, func() { h.shutdown.signal(syscall.SIGTERM) })
-		if h.shutdown.inputEnd() {
-			t.Fatal("stdin end claimed the process while a signal's shutdown was running")
-		}
-		expect(t, h)
-		close(h.release)
-		<-done
-		expect(t, h, "exit 143")
-	})
 	t.Run("a shutdown request during a stdin-end dispose does nothing", func(t *testing.T) {
 		h := newHarness(true)
 		done := disposing(t, h, func() { h.shutdown.inputEnd() })
@@ -320,10 +277,10 @@ func TestRPCShutdownTriggers(t *testing.T) {
 		<-done
 		expect(t, h, "flush", "exit 000")
 	})
-	t.Run("stdin end after a finished dispose does nothing", func(t *testing.T) {
+	t.Run("stdin end after a completed shutdown does nothing", func(t *testing.T) {
 		h := newHarness(false)
-		h.shutdown.signal(syscall.SIGTERM)
-		expect(t, h, "detach", "dispose", "exit 143")
+		h.shutdown.requested()
+		expect(t, h, "detach", "dispose", "flush", "exit 000")
 		h.shutdown.inputEnd()
 		expect(t, h)
 	})

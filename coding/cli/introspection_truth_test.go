@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/coding/piglet"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
 
@@ -24,7 +23,6 @@ func newIntrospectionFixture(t *testing.T) introspectionFixture {
 	t.Setenv("PIG_HOME", root)
 	t.Setenv("PIG_CODING_AGENT_DIR", f.agentDir)
 	t.Setenv("HOME", root)
-	t.Setenv(piglet.ActiveSourceEnv, "")
 	t.Chdir(mustMkdirAll(t, f.cwd))
 	writeResourceFixture(t, filepath.Join(f.agentDir, "skills", "gskill", "SKILL.md"), "---\nname: gskill\ndescription: user skill\n---\nbody\n")
 	project := filepath.Join(f.cwd, ".pig")
@@ -48,17 +46,6 @@ func (f introspectionFixture) setTrust(t *testing.T, trusted bool) {
 	if err := codingagent.NewProjectTrustStore(f.agentDir).Set(f.cwd, &trusted); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func statusItem(t *testing.T, status statusOutput, kind, name string) statusResourceItem {
-	t.Helper()
-	for _, item := range status.Resources.Items {
-		if item.Kind == kind && item.Name == name {
-			return item
-		}
-	}
-	t.Fatalf("no %s %q in %#v", kind, name, status.Resources.Items)
-	return statusResourceItem{}
 }
 
 const benchModelsJSON = `{"providers":{"bench":{"baseUrl":"http://127.0.0.1:1/v1","api":"openai-completions","apiKey":"synthetic-test-key","models":[` +

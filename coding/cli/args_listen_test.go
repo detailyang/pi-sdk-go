@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -36,13 +35,6 @@ func TestParseArgsListen(t *testing.T) {
 	}
 }
 
-func TestPigCommandsListsListen(t *testing.T) {
-	const line = "  --listen <path>                Serve one RPC session per connection on the Unix socket at path (with --mode rpc);"
-	if !strings.Contains(pigCommands, line) {
-		t.Errorf("pigCommands lacks the --listen help line")
-	}
-}
-
 func TestParseArgsListenShareExtensions(t *testing.T) {
 	cases := []struct {
 		args       []string
@@ -68,19 +60,6 @@ func TestParseArgsListenShareExtensions(t *testing.T) {
 		}
 		if got != tc.diagnostic {
 			t.Errorf("%v: diagnostic = %q, want %q", tc.args, got, tc.diagnostic)
-		}
-	}
-}
-
-// The help says what the opt-in does and warns where it is used (D232).
-func TestPigCommandsWarnsAboutListenShareExtensions(t *testing.T) {
-	for _, want := range []string{
-		"--listen-share-extensions      With --listen, let the sessions share extension processes. WARNING: module-level",
-		"and package-level extension state is then shared between sessions",
-		"every session has its own extension processes",
-	} {
-		if !strings.Contains(pigCommands, want) {
-			t.Errorf("pigCommands lacks %q", want)
 		}
 	}
 }

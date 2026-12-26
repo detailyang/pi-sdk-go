@@ -63,7 +63,6 @@ func tryProductionExtensionSetIn(t *testing.T, cwd, agentDir string, args []stri
 		settingsManager:    settings, settingsDiagnostics: codingagent.CollectSettingsDiagnostics(settings),
 		startupUIOptions: startupUIOptions(flags, false, cwd, agentDir, settings),
 		trustStore:       codingagent.NewProjectTrustStore(agentDir), trustByCWD: map[string]bool{},
-		stageExtensionSDKs: func() error { return nil },
 	}
 	build, err := builder.buildResources(t.Context(), cliBuildInput{CWD: cwd})
 	if err != nil {

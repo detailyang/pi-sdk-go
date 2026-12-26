@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
-	"github.com/Pi-in-Go/PiG/internal/toolchain"
 )
 
 // retirementExtName is the name every fixture of the rows registers under, and so the name its socket path derives from.
@@ -51,15 +48,6 @@ func writeRetirementFile(t *testing.T, dir, name, content string) {
 	}
 }
 
-func retirementRustCargo(t *testing.T, dir, packageName string) {
-	t.Helper()
-	sdkRoot, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "extensions", "sdk-rs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeRetirementFile(t, dir, "Cargo.toml", fmt.Sprintf("[package]\nname = %q\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\npig-sdk = { path = %q }\nserde_json = \"1\"\n", packageName, filepath.ToSlash(sdkRoot)))
-}
-
 func retirementNodeConfig(t *testing.T, isolation string) ExtConfig {
 	t.Helper()
 	skipWithoutNodeExtensions(t)
@@ -67,15 +55,6 @@ func retirementNodeConfig(t *testing.T, isolation string) ExtConfig {
 	dir := t.TempDir()
 	writeRetirementFile(t, dir, "index.mjs", retirementFixtureSource(t, "node", "index.mjs"))
 	return ExtConfig{Name: retirementExtName, Source: filepath.Join(dir, "index.mjs"), Enabled: true, Isolation: isolation, RuntimeKind: "subprocess", RuntimeLanguage: "node", EntrypointKind: "factory", SDKName: "pi-node"}
-}
-
-func retirementLispConfig(t *testing.T, isolation string) ExtConfig {
-	t.Helper()
-	requireTool(t, toolchain.SBCLExecutable(runtime.GOOS, exec.LookPath))
-	withLispHooks(t, true)
-	dir := t.TempDir()
-	writeRetirementFile(t, dir, "retire-probe.lisp", retirementFixtureSource(t, "lisp", "retire-probe.lisp"))
-	return ExtConfig{Name: retirementExtName, Enabled: true, Isolation: isolation, Source: dir, Factory: "new-extension", SDKName: "pig-sdk-lisp", Package: "retire-probe", RuntimeKind: "subprocess", RuntimeLanguage: "lisp", EntrypointKind: "factory"}
 }
 
 var retirementRows = []retirementRow{
@@ -97,36 +76,6 @@ var retirementRows = []retirementRow{
 	}},
 	{"node/isolated", CellStrategyIsolated, func(t *testing.T) ExtConfig { return retirementNodeConfig(t, "isolated") }},
 	{"node/packed", CellStrategyPackedNode, func(t *testing.T) ExtConfig { return retirementNodeConfig(t, "") }},
-	{"python/isolated", CellStrategyIsolated, func(t *testing.T) ExtConfig {
-		requireTool(t, toolchain.PythonExecutable(runtime.GOOS, exec.LookPath))
-		dir := t.TempDir()
-		// A script run by path finds the SDK as the python-sdk-fixture does: its own sys.path entry.
-		sdkRoot := filepath.Join(findModuleRoot(t), "extensions", "sdk-py")
-		writeRetirementFile(t, dir, "retire_probe.py", fmt.Sprintf("import sys\n\nsys.path.insert(0, %q)\n\n", filepath.ToSlash(sdkRoot))+retirementFixtureSource(t, "python", "retire_probe.py"))
-		return ExtConfig{Name: retirementExtName, Path: filepath.Join(dir, "retire_probe.py"), Enabled: true, RuntimeLanguage: "python"}
-	}},
-	{"python/packed", CellStrategyPackedPython, func(t *testing.T) ExtConfig {
-		requireTool(t, toolchain.PythonExecutable(runtime.GOOS, exec.LookPath))
-		dir := t.TempDir()
-		writeRetirementFile(t, dir, "retire_probe.py", retirementFixtureSource(t, "python", "retire_probe.py"))
-		return packedPythonFactoryConfig(retirementExtName, dir, "retire_probe", "retire-python")
-	}},
-	{"rust/isolated", CellStrategyIsolated, func(t *testing.T) ExtConfig {
-		requireTool(t, "cargo")
-		dir := t.TempDir()
-		retirementRustCargo(t, dir, "retire_probe_rust_isolated")
-		writeRetirementFile(t, dir, "src/main.rs", retirementFixtureSource(t, "rust", "lib.rs")+"\nfn main() {\n    if let Err(err) = new_extension().run() {\n        eprintln!(\"{err}\");\n        std::process::exit(1);\n    }\n}\n")
-		return ExtConfig{Name: retirementExtName, Source: dir, Enabled: true, Isolation: "isolated", RuntimeKind: "subprocess", RuntimeLanguage: "rust", EntrypointKind: "standalone"}
-	}},
-	{"rust/packed", CellStrategyPackedRust, func(t *testing.T) ExtConfig {
-		requireTool(t, "cargo")
-		dir := t.TempDir()
-		retirementRustCargo(t, dir, "retire_probe_rust_packed")
-		writeRetirementFile(t, dir, "src/lib.rs", retirementFixtureSource(t, "rust", "lib.rs"))
-		return packedRustFactoryConfig(retirementExtName, dir, "retire_probe_rust_packed", "retire-rust")
-	}},
-	{"lisp/isolated", CellStrategyIsolated, func(t *testing.T) ExtConfig { return retirementLispConfig(t, "isolated") }},
-	{"lisp/packed", CellStrategyPackedLisp, func(t *testing.T) ExtConfig { return retirementLispConfig(t, "shared-ok") }},
 }
 
 func touchRetirementGate(t *testing.T, gates, name string) {

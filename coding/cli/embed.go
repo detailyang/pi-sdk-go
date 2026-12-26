@@ -115,9 +115,9 @@ func serveEmbeddedRPC(ctx context.Context, session *sessionenv.Session, options 
 	if run.startup.forkPath != "" {
 		resumePath = run.startup.forkPath
 	}
-	code := runRPCMode(ctx, run.build.Flags, nil, rpcModeResources{
+	code := runRPCMode(ctx, run.build.Flags, rpcModeResources{
 		Builder: run.builder, Build: run.build, SessionManager: run.startup.manager, ResumePath: resumePath,
-		Transport: &rpcTransport{in: options.In, out: options.Out, stderr: options.Stderr, exit: func(int) { closeInput(options.In) }},
+		Transport: rpcTransport{in: options.In, out: options.Out, stderr: options.Stderr, exit: func(int) { closeInput(options.In) }},
 	})
 	if code != 0 {
 		return fmt.Errorf("agent session ended with status %d", code)
@@ -292,9 +292,6 @@ func startEmbedded(ctx context.Context, session *sessionenv.Session, options Emb
 		settingsManager: settings, settingsDiagnostics: codingagent.CollectSettingsDiagnostics(settings),
 		trustStore: codingagent.NewProjectTrustStore(options.AgentDir), trustByCWD: map[string]bool{},
 		extensionFactories: options.Extensions, session: session,
-		stageExtensionSDKs: func() error {
-			return stageExtensionSDKsFor(ctx, codingagent.ConfigRoot(), startupSDKLockTimeout)
-		},
 	}
 	input := cliBuildInput{CWD: startup.runtimeCWD}
 	build, err := builder.buildResources(ctx, input)

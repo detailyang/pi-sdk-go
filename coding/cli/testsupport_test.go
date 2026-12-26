@@ -9,15 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	extsource "github.com/Pi-in-Go/PiG/coding/extension/source"
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
-	piglet "github.com/Pi-in-Go/PiG/coding/piglet"
-	"github.com/Pi-in-Go/PiG/coding/pigletbuild/binarypiglet"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/nodepath"
 	"github.com/Pi-in-Go/PiG/internal/packagemanager"
@@ -25,13 +22,6 @@ import (
 	"github.com/Pi-in-Go/PiG/tui"
 	"golang.org/x/term"
 )
-
-func pigletWasRequested(flags map[string]any) bool {
-	if _, ok := flags["piglet"]; ok {
-		return true
-	}
-	return os.Getenv("PIG_PIGLET_PATH") != "" || os.Getenv("PIG_PIGLET_NAME") != ""
-}
 
 // reportArgDiagnostics writes diagnostics like Pi main.ts: red "Error: " and
 // yellow "Warning: " lines on stderr, colored only for a terminal. It reports
@@ -90,87 +80,6 @@ func loadSubprocessExtensions(ctx context.Context, cwd string, mode extension.Ex
 	return loadFinalSubprocessExtensions(ctx, cwd, mode, registry, configs, embedded, reloadConfigs, nil, nil)
 }
 
-func resolvePiglet(unknownFlags map[string]any, trustOverride *bool) (*piglet.Piglet, bool) {
-	return resolvePigletOn(unknownFlags, trustOverride, runningPigletBinary())
-}
-
-// resolvePigletOn is resolvePiglet for the given Piglet Binary identity.
-func resolvePigletOn(unknownFlags map[string]any, trustOverride *bool, binary pigletBinary) (*piglet.Piglet, bool) {
-	// pig additive (D202): a Piglet Binary that accepts overlays resolves the selected Piglet on top of its baked one. A run that
-	// selects no Piglet does no overlay work.
-	var base *piglet.OverlayBase
-	if binary.Is && pigletWasRequested(unknownFlags) {
-		base = binary.OverlayBase()
-	}
-	// Find the piglet path from flag or env.
-	var pigletPath string
-	if v, ok := unknownFlags["piglet"]; ok {
-		s, valid := v.(string)
-		if !valid || strings.TrimSpace(s) == "" {
-			fmt.Fprintln(os.Stderr, "warning: --piglet requires a name or path")
-			return nil, false
-		}
-		pigletPath = s
-	}
-
-	// A path (a separator or a .yaml/.yml name) is used as given; a bare name is searched in the workspace (only when the project is trusted), the
-	// user's Piglets and the system's. A bare name is never a file in the working directory: a checkout could plant one. Resolve's descriptive
-	// "not found in search paths" error is surfaced instead of parsing the bare name.
-	if pigletPath != "" {
-		resolved, rerr := piglet.ResolveWithTrust(pigletPath, trustOverride)
-		if rerr != nil {
-			fmt.Fprintf(os.Stderr, "warning: piglet %q: %v\n", pigletPath, rerr)
-			return nil, false
-		}
-		pigletPath = resolved
-	}
-
-	// Check env vars if no flag.
-	if pigletPath == "" {
-		if p := os.Getenv("PIG_PIGLET_PATH"); p != "" {
-			pigletPath = p
-		} else if name := os.Getenv("PIG_PIGLET_NAME"); name != "" {
-			resolved, err := piglet.ResolveWithTrust(name, trustOverride)
-			if err == nil {
-				pigletPath = resolved
-			} else if base != nil {
-				// An overlay that does not resolve never falls back to the Binary's own Piglet; the caller reports the Piglet as not loaded, as for stock pig.
-				return nil, false
-			}
-		}
-	}
-
-	if pigletPath == "" {
-		// A Piglet Binary's baked Piglet has precedence over host/platform
-		// defaults and cannot be replaced by an ambient /opt piglet.
-		if p := binarypiglet.Default(); p != nil {
-			return p, true
-		}
-		// The ambient Piglet is no selection: it is never laid over a Binary's Piglet.
-		base = nil
-		if pigletPath = piglet.AmbientPigletPath(); pigletPath == "" {
-			return nil, false
-		}
-	}
-
-	workspace, _ := os.Getwd()
-	if value, ok := unknownFlags["workspace"]; ok {
-		configured, valid := value.(string)
-		if !valid || strings.TrimSpace(configured) == "" {
-			fmt.Fprintln(os.Stderr, "warning: --workspace requires a directory")
-			return nil, false
-		}
-		workspace = configured
-	}
-	resolution, err := piglet.ResolveEffectiveWithOptions(pigletPath, piglet.ResolveOptions{Workspace: workspace, Base: base})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: piglet %s: %v\n", pigletPath, err)
-		return nil, false
-	}
-	// An overlay on a Piglet Binary is still the Binary's Piglet: its closure is verified and its baseline holds.
-	return resolution.Piglet, base != nil
-}
-
 // configureHTTPDispatcherFromSettings applies the runtime settings to the ai
 // package: httpProxy, httpIdleTimeoutMs onto the net/http idle dispatcher, and
 // retry.provider maxRetries/maxRetryDelayMs onto the provider retry transport.
@@ -208,43 +117,10 @@ func newPackageRun(mode appMode) *packageRun {
 	run.announce.Store(true)
 	return run
 }
-
-// applyPigletStrip records the active Piglet's strip list in pigstrip, the
-// process's one strip state, and sets the Pi switches the stripped tools and
-// features reuse from that state: a stripped tool joins the --exclude-tools
-// denylist, so it leaves the tool registry, the active tools and the system
-// prompt; a stripped skills, prompt-templates or themes feature sets Pi's
-// --no-skills, --no-prompt-templates or --no-themes switch and drops the
-// explicit paths. Every other registry asks pigstrip where it registers a
-// built-in, so a runtime-stripped built-in and one a Piglet Binary compiled
-// out are the same record. The returned undo removes the records this call
-// added; the process keeps them for its lifetime.
-// pig additive (D92): a Piglet strip list disables built-ins at runtime.
-func applyPigletStrip(p *piglet.Piglet, flags *Args) (undo func()) {
-	if p == nil || p.Strip.IsEmpty() {
-		return func() {}
-	}
-	undoName := pigstrip.SetPiglet(p.Name)
-	undoRecord := p.Strip.Record()
-	undo = func() { undoRecord(); undoName() }
-	for _, name := range pigstrip.IDs(pigstrip.ListTools) {
-		if !slices.Contains(flags.ExcludeTools, name) {
-			flags.ExcludeTools = append(flags.ExcludeTools, name)
-		}
-	}
-	if pigstrip.Has(pigstrip.ListFeatures, pigstrip.Skills) {
-		flags.NoSkills = true
-		flags.Skills = nil
-	}
-	if pigstrip.Has(pigstrip.ListFeatures, pigstrip.PromptTemplates) {
-		flags.NoPromptTemplates = true
-		flags.PromptTemplates = nil
-	}
-	if pigstrip.Has(pigstrip.ListFeatures, pigstrip.Themes) {
-		flags.NoThemes = true
-		flags.Themes = nil
-	}
-	return undo
+func packageManagerFor(cwd string, sm *codingagent.SettingsManager, progress packagemanager.ProgressCallback) *packagemanager.PackageManager {
+	manager := packagemanager.NewPackageManager(packagemanager.PackageManagerOptions{CWD: cwd, SettingsManager: sm})
+	manager.SetProgressCallback(progress)
+	return manager
 }
 
 func modelRef(model codingagent.RuntimeModel) string { return model.Provider + "/" + model.ID }
@@ -278,7 +154,7 @@ func resolveStartupSessionSelectionIn(flags Args, launchCWD, sessionDir string) 
 
 // startupUIOptions returns the options for prompts shown before Session selection: the Session picker, the missing-cwd prompt, and the project trust prompt.
 // They read manager's merged settings, and an interactive --use-theme is applied to manager first, as Pi's startup settings manager does (main.ts:656,666-667).
-func startupUIOptions(flags Args, interactive bool, cwd, agentDir string, manager *codingagent.SettingsManager, activePiglet ...*piglet.Piglet) codingagent.StartupUIOptions {
+func startupUIOptions(flags Args, interactive bool, cwd, agentDir string, manager *codingagent.SettingsManager) codingagent.StartupUIOptions {
 	if interactive && flags.UseTheme != nil {
 		manager.ApplyOverrides(codingagent.ThemeOverride(*flags.UseTheme))
 	}
@@ -289,12 +165,6 @@ func startupUIOptions(flags Args, interactive bool, cwd, agentDir string, manage
 	// pig additive (D92): a Piglet that strips themes loads no custom theme, also before Session selection.
 	if !pigstrip.Has(pigstrip.ListFeatures, pigstrip.Themes) {
 		options.ThemePaths = collectStartupThemePaths(cwd, agentDir, manager)
-		if len(activePiglet) > 0 && activePiglet[0] != nil {
-			options.BundledThemes = pigletBundledThemes(activePiglet[0])
-		}
-	}
-	if len(activePiglet) > 0 && activePiglet[0] != nil {
-		options.KeybindingDefaults = pigletKeybindingDefaults(activePiglet[0])
 	}
 	return options
 }

@@ -14,7 +14,6 @@ import (
 // literalDeadlineAllowed lists, by file and enclosing function, the test sites where a literal duration is the behavior under test or the bound on a build, not the bound on a hang.
 var literalDeadlineAllowed = map[string]string{
 	"session_extension_actions_exec_test.go:buildGoSDKFixture": "bounds one go build of the exec fixture",
-	"auth_embedded_packed_test.go:buildRustPackedAuthFixture":  "bounds a packed extension build",
 }
 
 // hangBoundArgument maps a call that bounds a wait to the index of its duration argument. A package-qualified key is `pkg.Func`; an unqualified key matches a method or package-local function of that name.

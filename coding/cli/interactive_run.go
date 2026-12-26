@@ -8,9 +8,7 @@ import (
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding"
-	"github.com/Pi-in-Go/PiG/coding/extension/pigsdk"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
-	"github.com/Pi-in-Go/PiG/internal/frontendpack"
 	"github.com/Pi-in-Go/PiG/internal/packagemanager"
 	"github.com/Pi-in-Go/PiG/tui"
 )
@@ -27,7 +25,6 @@ type interactiveStartup struct {
 	LoginOperationalLines []string
 	ShowBanner            bool
 	ProgramResumeToken    string
-	StopPiShim            func()
 	// OnExtensions, when set, receives the call that ends the run's extension processes, before any starts for it.
 	OnExtensions func(terminate func())
 	// Embedding runs the mode inside a program that owns the process (pig additive (D671)).
@@ -56,7 +53,7 @@ func newInteractiveRun(ctx context.Context, builder *cliRuntimeBuilder, build *c
 		run.close()
 		return nil, err
 	}
-	flags, activePiglet := build.Flags, builder.activePiglet
+	flags := build.Flags
 	cwd, agentDir, sessionDir := startup.Session.runtimeCWD, builder.agentDir, startup.Session.sessionDir
 	resumePath, forkPath := startup.Session.resumePath, startup.Session.forkPath
 	services := build.Services
@@ -166,8 +163,6 @@ func newInteractiveRun(ctx context.Context, builder *cliRuntimeBuilder, build *c
 		PromptPaths:            promptPaths,
 		CLIPromptTemplatePaths: additionalPromptTemplatePaths(resourceFlags),
 		ThemePaths:             themePaths,
-		BundledThemes:          pigletBundledThemes(activePiglet),
-		KeybindingDefaults:     pigletKeybindingDefaults(activePiglet),
 		NoPromptTemplates:      flags.NoPromptTemplates,
 		NoThemes:               flags.NoThemes,
 		UnknownFlags:           build.ExtensionFlagValues,
@@ -178,9 +173,6 @@ func newInteractiveRun(ctx context.Context, builder *cliRuntimeBuilder, build *c
 		AppVersion:             UpstreamPackageVersion,
 		// A frame comes due between the stream's wake-ups; the runtime's timer would draw it up to a millisecond late (codingagent kernelFrameTimer).
 		KernelFrameDeadline: true,
-		// pig additive (D91): a Piglet Binary's fused frontend member.
-		// pig additive (D202): an overlay that removes the frontend slot starts the Binary without it.
-		Frontend: frontendpack.SelectedIf(!overlayRemovedFrontend(activePiglet)),
 		PackageUpdateChecker: func() []string {
 			updates := packagemanager.NewPackageManager(packagemanager.PackageManagerOptions{CWD: cwd, SettingsManager: services.SettingsManager()}).CheckForAvailableUpdates()
 			names := make([]string, 0, len(updates))
@@ -190,8 +182,6 @@ func newInteractiveRun(ctx context.Context, builder *cliRuntimeBuilder, build *c
 			return names
 		},
 		// pig divergence (D39): standalone-binary self-update notice at startup.
-		// pig additive (D92): self-update is a shim a Piglet Binary can compile out; nil there.
-		BinaryUpdateChecker:        binaryUpdateChecker(),
 		ResourceSourceInfoProvider: resourceSourceInfoProvider(cwd, agentDir, services.SettingsManager(), flags, startupSourceResolver.Resolve),
 		ReloadResourceProvider:     reloadResourceSnapshotProvider(cwd, agentDir, services.SettingsManager(), resourceFlags, skillScopes),
 		ExtensionWarnings:          build.ExtensionWarnings,
@@ -201,7 +191,6 @@ func newInteractiveRun(ctx context.Context, builder *cliRuntimeBuilder, build *c
 		RebuildSystemPrompt:        systemPromptRebuilder(cwd, agentDir, projectTrusted, flags, agentToolNames),
 		BridgeExtensionTools:       coding.BridgeNewRunnerTools,
 		SkillPaths:                 skillInputs,
-		LoadSkills:                 pigletSkillLoader(activePiglet, cwd, agentDir),
 		NoSkills:                   flags.NoSkills,
 		ContextFiles:               projectCtxFiles,
 		ContextFilesTrustedOnly:    flags.ContextFilesTrustedOnly,
@@ -253,30 +242,14 @@ func newInteractiveRun(ctx context.Context, builder *cliRuntimeBuilder, build *c
 	iopts.ViewEndpoint = flags.ViewEndpoint
 	if subprocHost != nil {
 		iopts.SubprocessHost = subprocHost
-		// /reload recompiles these, and it is the command reached for after
-		// rebuilding pig, so stage the embedded SDKs first for the same reason
-		// startup does.
-		iopts.StageExtensionSDKs = func() error {
-			return pigsdk.EnsureSynced(codingagent.ConfigRoot())
-		}
 	}
 	// Pi main.ts:943-944 forwards parsed.tuiMode and parsed.useTheme, including an empty theme name.
 	iopts.TuiMode = flags.TuiMode
 	iopts.InitialThemeSetting = flags.UseTheme
 	iopts.ProgramResumeToken = startup.ProgramResumeToken
 	iopts.ProgramResumeFlags = flags.ResumeFlags
-	if name := currentPigletBinary().Name(); name != "" {
-		iopts.ResumeProgramName = name
-	}
 	iopts.TerminateExtensionProcesses = sessionFactory.TerminateProcesses
-	if startup.StopPiShim != nil {
-		// pig additive (D670): terminal loss, a signal or an off-loop crash can exit inside the TUI, bypassing Main's exit hook.
-		iopts.TerminateExtensionProcesses = func() {
-			sessionFactory.TerminateProcesses()
-			startup.StopPiShim()
-		}
-	}
 	iopts.Embedding = startup.Embedding
-	run.mode = codingagent.NewInteractiveMode(interactiveRuntime{rt: rt, embedded: startup.Embedding != nil}, iopts)
+	run.mode = codingagent.NewInteractiveMode(interactiveRuntime{rt: rt}, iopts)
 	return run, nil
 }

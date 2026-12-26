@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -178,27 +177,6 @@ func TestPackageNpmCommandDefaultsRespectTrust(t *testing.T) {
 		}
 		if got, err := packagemanager.GetGitDependencyInstallArgs(sm); err != nil || !slices.Equal(got, []string{"install", "--omit=dev", "--legacy-peer-deps", "--no-audit", "--no-fund"}) {
 			t.Fatalf("default dependency args = %v, %v", got, err)
-		}
-	}
-}
-
-func BenchmarkPackageCommandTrustResolution(b *testing.B) {
-	cwd, agentDir := b.TempDir(), b.TempDir()
-	if err := os.MkdirAll(filepath.Join(cwd, ".pig"), 0o755); err != nil {
-		b.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cwd, ".pig", "settings.json"), []byte(`{"npmCommand":["untrusted"]}`), 0o600); err != nil {
-		b.Fatal(err)
-	}
-	opts := &packageCLIOptions{command: packageUpdate}
-	b.ReportAllocs()
-	for b.Loop() {
-		sm, err := createPackageCommandSettings(context.Background(), cwd, agentDir, opts)
-		if err != nil {
-			b.Fatal(err)
-		}
-		if command := packagemanager.DefaultNpmCommand(sm); !slices.Equal(command, []string{"npm"}) {
-			b.Fatal(command)
 		}
 	}
 }
