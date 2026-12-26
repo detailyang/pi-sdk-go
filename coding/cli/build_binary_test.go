@@ -59,7 +59,7 @@ func compilePigBinary(ctx context.Context, release, race bool) (string, error) {
 	}
 	out := testExecutable(filepath.Join(binDir, name))
 	cmd := exec.CommandContext(ctx, "go", append(args, "-o", out, ".")...)
-	cmd.Dir = filepath.Join(fixtureSourceRoot, "cmd", "pig")
+	cmd.Dir = filepath.Join(fixtureSourceRoot, "coding", "cli", "internal", "embedpig")
 	if release {
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	}
