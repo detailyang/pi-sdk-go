@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Pi-in-Go/PiG/chord"
 	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
@@ -21,19 +20,8 @@ var uncaughtGoroutineHandler atomic.Pointer[func(value any, stack []byte)]
 // SetUncaughtGoroutineHandler installs the handler that RecoverUncaught calls and returns a function that removes it.
 func SetUncaughtGoroutineHandler(handler func(value any, stack []byte)) (restore func()) {
 	uncaughtGoroutineHandler.Store(&handler)
-	previous := chord.SetUncaughtErrorReporter(func(err error) {
-		if crash.Report(err, debug.Stack()) { // pig additive (D671): only that session ends
-			return
-		}
-		//portlint:allow golifetime the handler ends the process, as the rethrow of an unhandled failure reaches uncaughtException; nothing outlives it
-		go func() {
-			defer crash.Recover()
-			handler(err, nil)
-		}()
-	})
 	return func() {
 		uncaughtGoroutineHandler.CompareAndSwap(&handler, nil)
-		chord.SetUncaughtErrorReporter(previous)
 	}
 }
 
