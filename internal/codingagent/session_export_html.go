@@ -1,5 +1,3 @@
-//go:build !pig_strip_export_html
-
 package codingagent
 
 // session_export_html.go holds the session-level HTML export of upstream

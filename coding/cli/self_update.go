@@ -1,5 +1,3 @@
-//go:build !pig_strip_self_update
-
 package cli
 
 import (

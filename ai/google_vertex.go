@@ -1,5 +1,3 @@
-//go:build !pig_strip_google_vertex
-
 package ai
 
 // Ports packages/ai/src/api/google-vertex.ts.

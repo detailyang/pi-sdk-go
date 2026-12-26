@@ -1,5 +1,3 @@
-//go:build !pig_strip_syntax_highlight
-
 package tui
 
 // withHighlightedCode marks the rows of a test table that expect highlighted code: a code block of a language highlight.js

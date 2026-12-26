@@ -1,5 +1,3 @@
-//go:build !pig_strip_extension_sdk_go || !pig_strip_extension_sdk_python || !pig_strip_extension_sdk_rust || !pig_strip_extension_sdk_lisp
-
 package cli
 
 import (

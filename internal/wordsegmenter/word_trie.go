@@ -1,5 +1,3 @@
-//go:build !pig_strip_word_dictionaries
-
 package wordsegmenter
 
 // wordTrie borrows one embedded dictionary trie in place (dictionary_format.py writes it and documents the record layout; README: Regeneration). Lookup walks one label per step through small records of the embedded string. It decodes nothing, allocates nothing and retains nothing.

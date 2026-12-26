@@ -1,5 +1,3 @@
-//go:build !pig_strip_pig_login
-
 package builtin_test
 
 import (

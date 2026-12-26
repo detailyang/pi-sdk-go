@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package ai
 
 // mistralToolWireKinds is the tools of BenchmarkToolDeclarationWire as mistral-conversations sends them.

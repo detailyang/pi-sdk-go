@@ -1,5 +1,3 @@
-//go:build !pig_strip_llama_cpp
-
 package cli
 
 import (

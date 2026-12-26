@@ -1,5 +1,3 @@
-//go:build !pig_strip_mcp
-
 package cli
 
 // Pi runs the calls of one assistant message through Promise.all(map) (agent-loop.ts:586-647): each call's tool_execution_end

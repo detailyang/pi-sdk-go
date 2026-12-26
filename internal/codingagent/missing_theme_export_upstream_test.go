@@ -1,5 +1,3 @@
-//go:build !pig_strip_export_html
-
 package codingagent_test
 
 import (

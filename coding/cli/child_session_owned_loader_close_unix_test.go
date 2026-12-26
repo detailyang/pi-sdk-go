@@ -1,4 +1,4 @@
-//go:build !pig_strip_node_extensions && (linux || darwin)
+//go:build linux || darwin
 
 package cli
 

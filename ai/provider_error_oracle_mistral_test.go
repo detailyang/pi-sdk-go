@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package ai
 
 // providerErrorMistralCases is the Mistral case of TestProviderErrorResponsesMatchPi.

@@ -1,4 +1,4 @@
-//go:build !race && !pig_strip_node_extensions
+//go:build !race
 
 package subprocess
 

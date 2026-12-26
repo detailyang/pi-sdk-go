@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package coding
 
 import "github.com/Pi-in-Go/PiG/ai"

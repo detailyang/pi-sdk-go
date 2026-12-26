@@ -1,5 +1,3 @@
-//go:build !pig_strip_bedrock_converse_stream
-
 package bedrock
 
 // Ports node_modules/@smithy/core/dist-es/submodules/retry (StandardRetryStrategy, DefaultRetryBackoffStrategy, parseRetryAfterHeader), the retry delay of Pi's Bedrock client.

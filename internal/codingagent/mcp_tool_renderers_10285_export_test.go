@@ -1,5 +1,3 @@
-//go:build !pig_strip_export_html
-
 // pi: packages/coding-agent/src/core/export-html/tool-renderer.ts
 // pi: packages/coding-agent/src/core/export-html/index.ts
 

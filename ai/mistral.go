@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package ai
 
 // Ports packages/ai/src/api/mistral-conversations.ts.

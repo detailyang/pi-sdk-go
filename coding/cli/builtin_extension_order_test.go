@@ -1,5 +1,3 @@
-//go:build !pig_strip_llama_cpp && !pig_strip_mcp
-
 // pi: packages/coding-agent/src/extensions/index.ts
 
 package cli

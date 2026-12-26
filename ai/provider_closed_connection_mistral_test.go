@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package ai
 
 // closedConnectionMistralProviders is the Mistral case of closedConnectionProviders. Its SDK wording is the one the Google case notes: a

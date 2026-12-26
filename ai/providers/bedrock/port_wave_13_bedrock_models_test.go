@@ -1,4 +1,4 @@
-//go:build live && !pig_strip_bedrock_converse_stream
+//go:build live
 
 package bedrock
 

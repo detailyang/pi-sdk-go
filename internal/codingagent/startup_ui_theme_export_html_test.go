@@ -1,5 +1,3 @@
-//go:build !pig_strip_export_html
-
 package codingagent
 
 // The tests of mcp_tool_renderers_10285_export_test.go select a theme, so TestThemeTestsRestoreTheProcessTheme runs them too; that file is not

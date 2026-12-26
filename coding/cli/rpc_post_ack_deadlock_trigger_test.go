@@ -1,5 +1,3 @@
-//go:build !pig_strip_node_extensions
-
 // SPDX-License-Identifier: MIT
 
 package cli

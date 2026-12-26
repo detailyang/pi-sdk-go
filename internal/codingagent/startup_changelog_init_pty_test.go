@@ -1,4 +1,4 @@
-//go:build linux && !pig_strip_changelog
+//go:build linux
 
 package codingagent
 

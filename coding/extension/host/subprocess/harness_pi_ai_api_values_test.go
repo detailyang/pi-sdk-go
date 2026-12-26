@@ -1,5 +1,3 @@
-//go:build !pig_strip_node_extensions
-
 package subprocess
 
 // pi: packages/ai/test/openai-completions-tool-result-images.test.ts

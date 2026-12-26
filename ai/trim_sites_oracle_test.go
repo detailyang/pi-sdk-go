@@ -1,5 +1,3 @@
-//go:build !pig_strip_google_vertex
-
 package ai
 
 // pi: packages/ai/src/compat.ts

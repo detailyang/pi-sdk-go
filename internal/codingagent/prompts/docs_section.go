@@ -1,5 +1,3 @@
-//go:build !pig_strip_docs
-
 package prompts
 
 // docs_section.go holds the system prompt's docs section. It is the boundary a

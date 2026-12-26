@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package ai
 
 // connectionEndMistralShapes is the Mistral shape of connectionEndShapes, absent from a Piglet built with pig_strip_mistral_conversations.

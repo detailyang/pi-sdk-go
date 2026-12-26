@@ -1,4 +1,4 @@
-//go:build windows && !pig_strip_self_update
+//go:build windows
 
 package cli
 

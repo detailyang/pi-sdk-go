@@ -1,5 +1,3 @@
-//go:build !pig_strip_google_vertex
-
 package ai
 
 // providerErrorGoogleVertexCases is the Google Vertex case of TestProviderErrorResponsesMatchPi.

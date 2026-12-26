@@ -1,5 +1,3 @@
-//go:build !pig_strip_tool_search
-
 package builtin
 
 import (

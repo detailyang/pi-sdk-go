@@ -1,5 +1,3 @@
-//go:build !pig_strip_bedrock_converse_stream
-
 package bedrock
 
 // pi: packages/ai/src/api/bedrock-converse-stream.ts

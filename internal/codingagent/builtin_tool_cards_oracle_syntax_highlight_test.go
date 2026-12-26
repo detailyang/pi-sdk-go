@@ -1,5 +1,3 @@
-//go:build !pig_strip_syntax_highlight
-
 package codingagent
 
 // pi: packages/coding-agent/src/core/tools/renderers/read.ts

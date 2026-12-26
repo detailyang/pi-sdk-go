@@ -1,5 +1,3 @@
-//go:build !pig_strip_mcp
-
 package cli
 
 // Real-binary probes of how a model-issued call reaches a Node extension tool, found while probing the renderShell

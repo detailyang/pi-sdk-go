@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package ai
 
 // The Mistral receivers of the marshaler census, with the probes of a build that links mistral-conversations.

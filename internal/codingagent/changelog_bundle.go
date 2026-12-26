@@ -1,5 +1,3 @@
-//go:build !pig_strip_changelog
-
 package codingagent
 
 // changelog_bundle.go and its import of the root package (the embedded

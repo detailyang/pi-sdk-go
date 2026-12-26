@@ -1,5 +1,3 @@
-//go:build !pig_strip_mcp && !pig_strip_docs
-
 package cli
 
 import (

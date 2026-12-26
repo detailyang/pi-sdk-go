@@ -1,5 +1,3 @@
-//go:build !pig_strip_codemode && !pig_strip_tool_search
-
 package coding
 
 // Ports .upstream/v0.99.1/packages/coding-agent/test/suite/agent-session-tool-orchestration.test.ts case 2 ("registers codemode and

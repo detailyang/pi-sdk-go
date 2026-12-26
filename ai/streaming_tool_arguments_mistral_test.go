@@ -1,5 +1,3 @@
-//go:build !pig_strip_mistral_conversations
-
 package ai
 
 // The Mistral path of the streamed tool-call argument tests; a build that strips the Mistral provider leaves it out.

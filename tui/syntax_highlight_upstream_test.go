@@ -1,5 +1,3 @@
-//go:build !pig_strip_syntax_highlight
-
 package tui
 
 // pi: packages/coding-agent/src/utils/syntax-highlight.ts

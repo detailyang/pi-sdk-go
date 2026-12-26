@@ -1,5 +1,3 @@
-//go:build !pig_strip_mcp
-
 package codingagent
 
 // pi: packages/coding-agent/src/core/radius-mcp.ts

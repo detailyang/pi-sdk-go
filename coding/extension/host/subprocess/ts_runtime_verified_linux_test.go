@@ -1,4 +1,4 @@
-//go:build linux && !pig_strip_node_extensions
+//go:build linux
 
 package subprocess
 

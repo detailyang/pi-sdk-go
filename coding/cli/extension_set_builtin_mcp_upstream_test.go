@@ -1,5 +1,3 @@
-//go:build !pig_strip_mcp
-
 // Upstream resource-loader tests whose built-in extension is named `mcp`: a pig_strip_mcp build filters `builtin:mcp` out
 // (enabledBuiltinExtensionPaths), so they run only in a build with MCP.
 

@@ -1,4 +1,4 @@
-//go:build go1.27 && goexperiment.jsonv2 && !pig_strip_mistral_conversations
+//go:build go1.27 && goexperiment.jsonv2
 
 package ai
 

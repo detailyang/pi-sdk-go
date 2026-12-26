@@ -1,4 +1,4 @@
-//go:build !race && !pig_strip_mermaid
+//go:build !race
 
 package codingagent
 
