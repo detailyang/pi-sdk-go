@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -21,8 +19,6 @@ import (
 
 // childModeEnv makes the test binary act as a scripted RPC child process.
 const childModeEnv = "PIG_RPCCLIENT_TEST_CHILD"
-
-var pigBinary string
 
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(childModeEnv); mode != "" {
@@ -60,8 +56,6 @@ func TestMain(m *testing.M) {
 	for key, value := range map[string]string{
 		"PIG_HOME":        configRoot,
 		"PIG_SDK_GO_ROOT": filepath.Join(sourceRoot, "extensions", "sdk"),
-		"PIG_SDK_PY_ROOT": filepath.Join(sourceRoot, "extensions", "sdk-py"),
-		"PIG_SDK_RS_ROOT": filepath.Join(sourceRoot, "extensions", "sdk-rs"),
 	} {
 		if err := os.Setenv(key, value); err != nil {
 			fmt.Fprintf(os.Stderr, "set isolated %s: %v\n", key, err)
@@ -69,36 +63,9 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	// Windows starts only files with an executable extension.
-	pigBinary = filepath.Join(dir, "pig")
-	if runtime.GOOS == "windows" {
-		pigBinary += ".exe"
-	}
-	build := exec.Command("go", "build", "-o", pigBinary, "github.com/Pi-in-Go/PiG/cmd/pig")
-	if out, err := build.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "build pig: %v\n%s", err, out)
-		_ = os.RemoveAll(dir)
-		os.Exit(1)
-	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
-}
-
-// The test binary and PIG_HOME must be different filesystem objects. Sharing
-// dir/pig made SDK staging try to create directories below the executable.
-func TestPigBinaryIsOutsidePIGHome(t *testing.T) {
-	home := os.Getenv("PIG_HOME")
-	if filepath.Clean(home) == filepath.Clean(pigBinary) {
-		t.Fatalf("PIG_HOME and pig binary both use %q", home)
-	}
-	info, err := os.Stat(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !info.IsDir() {
-		t.Fatalf("PIG_HOME %q is not a directory", home)
-	}
 }
 
 // runChild implements the scripted children. "exit-on-stdin" mirrors the

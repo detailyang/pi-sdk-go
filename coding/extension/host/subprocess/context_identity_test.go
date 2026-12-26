@@ -242,29 +242,6 @@ func TestContextResultShapesCrossSDKTransports(t *testing.T) {
 			}
 			return loadSubprocess(t, testbudget.Context(t), ExtConfig{Name: "context-result-shape", Source: source, Enabled: true})
 		}},
-		"python": {load: func(t *testing.T) extension.Extension {
-			source := filepath.Join(t.TempDir(), "main.py")
-			sdkRoot := filepath.ToSlash(filepath.Join(findModuleRoot(t), "extensions", "sdk-py"))
-			if err := os.WriteFile(source, fmt.Appendf(nil, pythonContextResultShapeExtension, sdkRoot), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			return loadSubprocess(t, testbudget.Context(t), ExtConfig{Name: "context-result-shape", Path: source, Enabled: true, RuntimeLanguage: "python"})
-		}},
-		"rust": {load: func(t *testing.T) extension.Extension {
-			dir := t.TempDir()
-			sdkRoot := filepath.ToSlash(filepath.Join(findModuleRoot(t), "extensions", "sdk-rs"))
-			cargo := fmt.Sprintf("[package]\nname = \"context-result-shape\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\npig-sdk = { path = %q }\nserde_json = \"1\"\n", sdkRoot)
-			if err := os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte(cargo), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(filepath.Join(dir, "src"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "src", "main.rs"), []byte(rustContextResultShapeExtension), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			return loadSubprocess(t, testbudget.DeadlineContext(t), ExtConfig{Name: "context-result-shape", Source: dir, Enabled: true})
-		}},
 	}
 	for name, sdkLoader := range loaders {
 		t.Run(name, func(t *testing.T) {

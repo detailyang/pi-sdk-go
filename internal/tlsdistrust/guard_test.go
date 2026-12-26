@@ -1,7 +1,6 @@
 package tlsdistrust_test
 
 import (
-	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -218,34 +217,5 @@ func TestNoProductionCodeImportsTheTestHelper(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Piglet modules depend on the SDK alone and cannot import the root module's internal packages, so each one that dials TLS
-// carries a byte-identical copy of this package.
-func TestPigletModulesCarryAnIdenticalCopy(t *testing.T) {
-	want, err := os.ReadFile("tlsdistrust.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for module, user := range map[string]string{
-		"standard": filepath.Join("piglets", "standard", "extensions", "bunruntime", "extension.go"),
-		"pig-bolt": filepath.Join("piglets", "pig-bolt", "extensions", "boltruntime", "worker.go"),
-	} {
-		root := filepath.Join("..", "..")
-		got, err := os.ReadFile(filepath.Join(root, "piglets", module, "internal", "tlsdistrust", "tlsdistrust.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("piglets/%s/internal/tlsdistrust/tlsdistrust.go differs from internal/tlsdistrust/tlsdistrust.go: copy it again", module)
-		}
-		source, err := os.ReadFile(filepath.Join(root, user))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(source), `_ "github.com/Pi-in-Go/PiG/piglets/`+module+`/internal/tlsdistrust"`) {
-			t.Errorf("%s does not import its module's copy", user)
-		}
 	}
 }

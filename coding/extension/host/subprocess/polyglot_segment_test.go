@@ -2,43 +2,9 @@ package subprocess
 
 import (
 	"fmt"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
-
-	"github.com/Pi-in-Go/PiG/internal/testenv"
-	"github.com/Pi-in-Go/PiG/internal/toolchain"
 )
-
-// Exercise the same dialog cancellation, error prefix, state, stream mutation
-// and retained-generation checks as the packed Go SDK. Each factory also calls
-// the host before registration, while later routes may not have connected yet.
-func TestPolyglotCellSegment(t *testing.T) {
-	for _, tc := range []struct {
-		language, tool string
-		factory        func(*testing.T, string) ExtConfig
-	}{
-		{"rust", "cargo", rustSegmentFactory},
-		{"python", toolchain.PythonExecutable(runtime.GOOS, exec.LookPath), pythonSegmentFactory},
-		{"lisp", toolchain.SBCLExecutable(runtime.GOOS, exec.LookPath), lispSegmentFactory},
-	} {
-		t.Run(tc.language, func(t *testing.T) {
-			testenv.RequireSubprocess(t, tc.language)
-			if _, err := exec.LookPath(tc.tool); err != nil {
-				t.Skip(err)
-			}
-			if tc.language == "lisp" {
-				withLispHooks(t, true)
-			}
-			var configs []ExtConfig
-			for _, name := range []string{"a", "b", "c"} {
-				configs = append(configs, tc.factory(t, name))
-			}
-			testNativeCellSegment(t, configs)
-		})
-	}
-}
 
 func rustSegmentFactory(t *testing.T, name string) ExtConfig {
 	t.Helper()

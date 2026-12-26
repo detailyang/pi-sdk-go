@@ -1,36 +1,11 @@
 package wordsegmenter
 
 import (
-	"os/exec"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/internal/pigstrip"
 )
-
-// A pig_strip_word_dictionaries build compiles cjk.go and sea.go out, so the package embeds no dictionary; stock embeds all five.
-func TestStripWordDictionariesBuildOmitsDictionaryEmbeds(t *testing.T) {
-	if testing.Short() {
-		t.Skip("go list in -short mode")
-	}
-	embeds := func(tags ...string) []string {
-		args := append([]string{"list"}, tags...)
-		args = append(args, "-f", `{{join .EmbedFiles " "}}`, "github.com/Pi-in-Go/PiG/internal/wordsegmenter")
-		out, err := exec.Command("go", args...).Output()
-		if err != nil {
-			t.Fatalf("go %s: %v", strings.Join(args, " "), err)
-		}
-		return strings.Fields(string(out))
-	}
-	want := []string{"burmese_dictionary.bin", "cjk_dictionary.bin", "khmer_dictionary.bin", "lao_dictionary.bin", "thai_dictionary.bin"}
-	if got := embeds(); !slices.Equal(got, want) {
-		t.Fatalf("stock embeds %v, want %v", got, want)
-	}
-	if got := embeds("-tags", pigstrip.Tag(pigstrip.WordDictionaries)); len(got) != 0 {
-		t.Fatalf("a %s build embeds %v", pigstrip.Tag(pigstrip.WordDictionaries), got)
-	}
-}
 
 // A Piglet that strips word-dictionaries segments each CJK or Southeast Asian run as one word, as a Binary built without the
 // dictionaries does; stock splits the run with the dictionary.

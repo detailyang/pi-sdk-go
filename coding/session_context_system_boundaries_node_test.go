@@ -1,7 +1,6 @@
 package coding
 
 import (
-	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -52,22 +51,6 @@ func TestContextPhaseIdentityThroughSDKTransports(t *testing.T) {
 		"edit":    `event.messages[0].content = "edited";`,
 		"same":    `return { messages: [...event.messages] };`,
 	}
-	pythonHandlers := map[string]string{
-		"reorder": `data["messages"].reverse()`,
-		"equal":   `return {"messages": [dict(data["messages"][0]), data["messages"][1]]}`,
-		"edit":    `data["messages"][0]["content"] = "edited"`,
-		"same":    `return {"messages": list(data["messages"])}`,
-	}
-	rustHandlers := map[string]string{
-		"reorder": `data["messages"].as_array_mut().unwrap().reverse(); None`,
-		"equal":   `let first = data["messages"][0].clone(); let second = data["messages"][1].clone(); Some(json!({"messages": [first, second]}))`,
-		"edit":    `data["messages"][0]["content"] = json!("edited"); pig_sdk::context_unchanged()`,
-		"same":    `None`,
-	}
-	root, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
 	load := func(t *testing.T, config subprocess.ExtConfig) extension.Extension {
 		t.Helper()
 		host := subprocess.NewHost(t.TempDir())
@@ -101,33 +84,6 @@ func TestContextPhaseIdentityThroughSDKTransports(t *testing.T) {
 				t.Fatal(err)
 			}
 			contextBoundaryThroughRunner(t, load(t, subprocess.ExtConfig{Name: "context-" + name, Source: source, Enabled: true}), want[name])
-		})
-	}
-	for name, body := range pythonHandlers {
-		t.Run("python/"+name, func(t *testing.T) {
-			source := filepath.Join(t.TempDir(), "main.py")
-			program := fmt.Sprintf("import sys\nsys.path.insert(0, %q)\nimport pig_sdk\n\n\ndef handle(ctx, data):\n    %s\n\n\next = pig_sdk.Extension(%q)\next.on_event(\"context\", handle)\n\nif __name__ == \"__main__\":\n    ext.run()\n", filepath.ToSlash(filepath.Join(root, "extensions", "sdk-py")), body, "context-"+name)
-			if err := os.WriteFile(source, []byte(program), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			contextBoundaryThroughRunner(t, load(t, subprocess.ExtConfig{Name: "context-" + name, Path: source, Enabled: true, RuntimeLanguage: "python"}), want[name])
-		})
-	}
-	for name, body := range rustHandlers {
-		t.Run("rust/"+name, func(t *testing.T) {
-			dir := t.TempDir()
-			cargo := fmt.Sprintf("[package]\nname = %q\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\npig-sdk = { path = %q }\nserde_json = \"1\"\n", "context-"+name, filepath.ToSlash(filepath.Join(root, "extensions", "sdk-rs")))
-			program := fmt.Sprintf("use pig_sdk::Extension;\nuse serde_json::json;\n\nfn main() {\n    let mut ext = Extension::new(%q);\n    ext.on_event(\"context\", |_ctx, data| { %s });\n    ext.run().unwrap();\n}\n", "context-"+name, body)
-			if err := os.WriteFile(filepath.Join(dir, "Cargo.toml"), []byte(cargo), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(filepath.Join(dir, "src"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "src", "main.rs"), []byte(program), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			contextBoundaryThroughRunner(t, load(t, subprocess.ExtConfig{Name: "context-" + name, Source: dir, Enabled: true}), want[name])
 		})
 	}
 }

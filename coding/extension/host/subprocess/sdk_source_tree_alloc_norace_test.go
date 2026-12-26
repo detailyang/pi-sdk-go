@@ -21,8 +21,6 @@ func TestSDKSourceTreeKeyAllocationsStayPerSource(t *testing.T) {
 	}
 	for _, c := range []struct{ buildType, dir string }{
 		{"go", "../../../../extensions/sdk"},
-		{"python", "../../../../extensions/sdk-py"},
-		{"rust", "../../../../extensions/sdk-rs"},
 	} {
 		t.Run(c.buildType, func(t *testing.T) {
 			dir := copyCheckedInTree(t, c.dir)

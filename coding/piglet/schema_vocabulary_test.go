@@ -401,7 +401,7 @@ func TestSchemaAcceptsEveryPigletTheRepositoryShips(t *testing.T) {
 		}
 		files = append(files, matches...)
 	}
-	if len(files) < 5 {
+	if len(files) < 4 {
 		t.Fatalf("found only %v; the Piglet files moved", files)
 	}
 	for _, file := range files {

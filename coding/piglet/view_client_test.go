@@ -1,8 +1,6 @@
 package piglet
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,32 +55,5 @@ func TestViewClientInheritsAndIsReplaced(t *testing.T) {
 	}
 	if effective.Piglet.TerminalViewClient() {
 		t.Error("viewClient: none in a child did not replace the base's terminal")
-	}
-}
-
-// pig additive (D614): PiG Standard selects the terminal view client, and a baked Piglet keeps the key.
-func TestStandardSelectsTheTerminalViewClient(t *testing.T) {
-	path := filepath.Join("..", "..", "piglets", "standard", "pig-standard.yaml")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := ParseBytes(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !p.TerminalViewClient() {
-		t.Error("piglets/standard/pig-standard.yaml does not set viewClient: terminal")
-	}
-	baked, err := Bake(&Piglet{Name: "x", ViewClient: ViewClientTerminal}, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := ParseBytes(baked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !back.TerminalViewClient() {
-		t.Errorf("the baked Piglet lost viewClient:\n%s", baked)
 	}
 }

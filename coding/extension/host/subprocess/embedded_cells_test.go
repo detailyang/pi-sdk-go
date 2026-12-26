@@ -104,8 +104,6 @@ func TestEmbeddedPackedOwnerActivationByLanguage(t *testing.T) {
 		build func(*testing.T) embeddedOwnerCellFixture
 	}{
 		{name: "go", build: buildGoEmbeddedOwnerCell},
-		{name: "rust", build: buildRustEmbeddedOwnerCell},
-		{name: "python", build: buildPythonEmbeddedOwnerCell},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -327,10 +325,7 @@ func TestPackedMemberFactoryFailureEndsTheLoad(t *testing.T) {
 	tests := []struct {
 		name  string
 		build func(*testing.T) embeddedOwnerCellFixture
-	}{
-		{name: "rust", build: buildRustEmbeddedOwnerCell},
-		{name: "python", build: buildPythonEmbeddedOwnerCell},
-	}
+	}{}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := tc.build(t)

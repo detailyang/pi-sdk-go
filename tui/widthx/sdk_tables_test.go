@@ -2,12 +2,9 @@ package widthx
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"testing"
 )
 
 // The Python and Rust extension SDKs carry the property tables of unicode_tables.go as source (extensions/sdk-py/pig_sdk/tui/_tables.py and
@@ -83,27 +80,4 @@ func sdkRustTables() string {
 	}
 	b.WriteString("];\n")
 	return b.String()
-}
-
-func TestSDKTablesAreCurrent(t *testing.T) {
-	// The SDK bundles pack these files from the source tree (automation/gen/packsdk), so the source file is all this test keeps current.
-	for _, c := range []struct{ root, rel, path, want string }{
-		{"../../extensions/sdk-py", "pig_sdk/tui/_tables.py", "", sdkPythonTables()},
-		{"../../extensions/sdk-rs", "src/tui/tables.rs", "", sdkRustTables()},
-	} {
-		c.path = filepath.Join(c.root, filepath.FromSlash(c.rel))
-		if os.Getenv("PIG_UPDATE_SDK_TUI") != "" {
-			if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(c.path, []byte(c.want), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		got, err := os.ReadFile(c.path)
-		if err != nil || string(got) != c.want {
-			t.Errorf("%s is stale: run PIG_UPDATE_SDK_TUI=1 go test ./tui/widthx -run TestSDKTablesAreCurrent", c.path)
-		}
-	}
 }

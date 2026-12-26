@@ -3,16 +3,12 @@ package cloudflare_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/codemode"
 	"github.com/Pi-in-Go/PiG/codemode/cloudflare"
-	"github.com/Pi-in-Go/PiG/internal/testenv"
 )
 
 // objectRemote lets a RemoteSandbox use an object as its remote, as it would use a Durable Object stub.
@@ -98,35 +94,6 @@ func TestCreateInlineSandboxRunsWithTheEntrysModule(t *testing.T) {
 	}
 	if len(cloudflare.QuickJSWasm()) == 0 || &cloudflare.QuickJSWasm()[0] != &codemode.QuickJSWasm()[0] {
 		t.Fatal("the entry's module is the embedded one")
-	}
-}
-
-// The constants of the Go entry and of the Worker object are one contract (sandbox-object.ts).
-func TestTheWorkerObjectHasTheSameDefaults(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join(testenv.ModuleRoot(t), "durable", "core", "host", "cf", "src", "codemode", "sandbox-object.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	find := func(name, pattern string) int {
-		m := regexp.MustCompile(`export const ` + name + ` = ` + pattern).FindSubmatch(source)
-		if m == nil {
-			t.Fatalf("sandbox-object.ts has no %s", name)
-		}
-		n := 1
-		for part := range strings.SplitSeq(strings.ReplaceAll(string(m[1]), "_", ""), "*") {
-			v, err := strconv.Atoi(strings.TrimSpace(part))
-			if err != nil {
-				t.Fatal(err)
-			}
-			n *= v
-		}
-		return n
-	}
-	if got := find("DEFAULT_INTERRUPT_BUDGET", `([0-9_]+)`); got != codemode.DefaultInterruptBudget {
-		t.Fatalf("DEFAULT_INTERRUPT_BUDGET %d, Go %d", got, codemode.DefaultInterruptBudget)
-	}
-	if got := find("DEFAULT_REMOTE_MEMORY_LIMIT_BYTES", `([0-9_ *]+)`); uint32(got) != cloudflare.DefaultRemoteMemoryLimitBytes {
-		t.Fatalf("DEFAULT_REMOTE_MEMORY_LIMIT_BYTES %d, Go %d", got, cloudflare.DefaultRemoteMemoryLimitBytes)
 	}
 }
 

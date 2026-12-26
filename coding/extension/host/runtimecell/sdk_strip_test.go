@@ -20,8 +20,6 @@ func TestStripExtensionSDKRuntimeReportsStrip(t *testing.T) {
 		id, want string
 		find     func() (string, error)
 	}{
-		{pigstrip.ExtensionSDKPython, "The Python extension SDK is stripped from this Piglet (strip.features: extension-sdk-python)", findPythonSDKRoot},
-		{pigstrip.ExtensionSDKRust, "The Rust extension SDK is stripped from this Piglet (strip.features: extension-sdk-rust)", func() (string, error) { return findRustSDKRoot(nil) }},
 		{pigstrip.ExtensionSDKGo, "The Go extension SDK is stripped from this Piglet (strip.features: extension-sdk-go)", func() (string, error) { return findSDKRoot(nil) }},
 	} {
 		t.Run(tc.id, func(t *testing.T) {

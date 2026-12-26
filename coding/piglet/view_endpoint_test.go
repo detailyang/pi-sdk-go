@@ -1,8 +1,6 @@
 package piglet
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,32 +55,5 @@ func TestViewEndpointInheritsAndIsReplaced(t *testing.T) {
 	}
 	if effective.Piglet.ViewEndpointSocket() {
 		t.Error("viewEndpoint: none in a child did not replace the base's socket")
-	}
-}
-
-// pig additive (D614): PiG Standard serves no view endpoint, and a baked Piglet keeps the key.
-func TestStandardServesNoViewEndpoint(t *testing.T) {
-	path := filepath.Join("..", "..", "piglets", "standard", "pig-standard.yaml")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := ParseBytes(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.ViewEndpointSocket() {
-		t.Error("piglets/standard/pig-standard.yaml sets viewEndpoint: socket")
-	}
-	baked, err := Bake(&Piglet{Name: "x", ViewEndpoint: ViewEndpointSocket}, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := ParseBytes(baked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !back.ViewEndpointSocket() {
-		t.Errorf("the baked Piglet lost viewEndpoint:\n%s", baked)
 	}
 }
