@@ -2,7 +2,7 @@
 
 # pi-sdk-go
 
-An in-process Go SDK for swarm, derived from [lifeloopx/PiG at cb41620f9](https://github.com/lifeloopx/PiG/commit/cb41620f9415c6285a4b9f87dcef829e44dc516d) (v0.9.6-swarm.6). The original module path keeps the embedding API and Go type identities compatible.
+pi-sdk-go is a fork of [PiG](https://github.com/Pi-in-Go/PiG) trimmed down to the Go SDK that swarm uses to run Pi sessions in-process. It keeps PiG’s original module path so existing imports and Go types stay compatible.
 
 ## Use from Go
 
