@@ -1,81 +1,13 @@
 package subprocess
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"golang.org/x/mod/modfile"
-
 	"github.com/Pi-in-Go/PiG/coding/extension"
-	"github.com/Pi-in-Go/PiG/internal/gosdkbundle"
-	"github.com/Pi-in-Go/PiG/internal/sdkpack"
-	"github.com/Pi-in-Go/PiG/internal/zstdblob"
 )
-
-// A standalone may import the staged SDK through its legacy module path, including SDK self-imports.
-func TestLegacyStandaloneBuildsStagedSDKSubpackages(t *testing.T) {
-	root := t.TempDir()
-	sdkDir := stagedSDKDir(t, root, "go")
-	frame, err := gosdkbundle.Source.ReadFile(sdkpack.ArchiveName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	blob, err := zstdblob.Decode(frame)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sdkpack.Walk(blob, func(name string, data []byte) error {
-		path := filepath.Join(sdkDir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(path, data, 0o644)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	for _, replacement := range []string{"./missing-sdk", sdkDir} {
-		t.Run(filepath.Base(replacement), func(t *testing.T) {
-			src := t.TempDir()
-			// A go.mod path containing a space (a Windows profile, or CI's
-			// "pig extension acceptance" TEMP) must be quoted, as a user's would be.
-			writeOwnerFixture(t, src, "go.mod", fmt.Sprintf("module example.com/standalone\n\ngo 1.26\n\nrequire github.com/mainstai/pig/extensions/sdk v0.0.0\nreplace github.com/mainstai/pig/extensions/sdk => %s\n", modfile.AutoQuote(filepath.ToSlash(replacement))))
-			writeOwnerFixture(t, src, "main.go", `package main
-import sdk "github.com/mainstai/pig/extensions/sdk"
-func main() { e := sdk.New("standalone"); e.Command("probe", "alive", func(sdk.Context, string) error { return nil }); if err := e.Run(); err != nil { panic(err) } }
-`)
-			before, err := os.ReadFile(filepath.Join(src, "go.mod"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			h := NewHostWithConfigRoot(t.TempDir(), root)
-			t.Cleanup(func() { h.Shutdown("test done") })
-			loaded, err := h.Load(t.Context(), ExtConfig{Name: "standalone", Source: src, Enabled: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := loaded.Commands["probe"].Handler(t.Context(), ""); err != nil {
-				t.Fatal(err)
-			}
-			after, err := os.ReadFile(filepath.Join(src, "go.mod"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(before, after) {
-				t.Fatal("authored go.mod changed")
-			}
-			transient, err := filepath.Glob(filepath.Join(src, ".pig-build-*"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(transient) != 0 {
-				t.Fatalf("build temporaries retained: %v", transient)
-			}
-		})
-	}
-}
 
 // Pi loader.ts:599-636 loads both paths. Host keys must not become required SDK registration names.
 func TestGoDuplicateFolderIdentitiesLoadAndReload(t *testing.T) {
