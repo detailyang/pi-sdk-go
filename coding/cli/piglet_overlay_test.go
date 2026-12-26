@@ -37,45 +37,6 @@ func clearPigletEnv(t *testing.T) {
 	t.Setenv("PIG_HOME", t.TempDir())
 }
 
-func TestClosedPigletBinaryRefusesEverySelector(t *testing.T) {
-	clearPigletEnv(t)
-	binary := bakedPigletBinary(t, "pig-tern", "name: pig-tern\nstrip:\n  tools: [edit]\nbuild:\n  closed: true\n")
-	if got := pigletBinaryOverlayRefusal(map[string]any{}, binary); got != "" {
-		t.Fatalf("no selector refused: %q", got)
-	}
-	selectors := map[string]func(){
-		"--piglet":        func() {},
-		"PIG_PIGLET_PATH": func() { t.Setenv("PIG_PIGLET_PATH", "extra.yaml") },
-		"PIG_PIGLET_NAME": func() { t.Setenv("PIG_PIGLET_NAME", "extra") },
-	}
-	for name, selected := range selectors {
-		t.Run(name, func(t *testing.T) {
-			selected()
-			flags := map[string]any{}
-			if name == "--piglet" {
-				flags["piglet"] = "extra.yaml"
-			}
-			got := pigletBinaryOverlayRefusal(flags, binary)
-			for _, want := range []string{"Piglet Binary (pig-tern)", "does not accept --piglet overlays", "build.closed: true", "stock pig"} {
-				if !strings.Contains(got, want) {
-					t.Fatalf("refusal %q lacks %q", got, want)
-				}
-			}
-		})
-	}
-}
-
-func TestDefaultPigletBinaryAcceptsEverySelector(t *testing.T) {
-	clearPigletEnv(t)
-	binary := bakedPigletBinary(t, "pig-tern", "name: pig-tern\nstrip:\n  tools: [edit]\n")
-	for _, flags := range []map[string]any{{"piglet": "extra.yaml"}, {}} {
-		t.Setenv("PIG_PIGLET_NAME", "extra")
-		if got := pigletBinaryOverlayRefusal(flags, binary); got != "" {
-			t.Fatalf("an accepting Binary refused %v: %q", flags, got)
-		}
-	}
-}
-
 func TestResolvePigletLaysAnOverlayOnAnAcceptingBinary(t *testing.T) {
 	clearPigletEnv(t)
 	binary := bakedPigletBinary(t, "pig-tern", "name: pig-tern\nextensions:\n  - name: core\nstrip:\n  tools: [edit]\n")
@@ -194,27 +155,6 @@ func TestOverlayDropsRemovedCompiledInMembers(t *testing.T) {
 	droppedBinaryMembers = nil
 	if got := withoutDroppedMembers([]subprocess.EmbeddedCell{{Key: "a", Extensions: []subprocess.EmbeddedExtension{{Name: "core"}}}}); len(got) != 1 {
 		t.Fatalf("a run with no overlay drops nothing: %#v", got)
-	}
-}
-
-func TestSystemPromptOnAPigletBinary(t *testing.T) {
-	for _, tc := range []struct {
-		name                   string
-		baked, overlays        bool
-		prompt                 string
-		wantRefused, wantInMsg string
-	}{
-		{"stock pig", false, false, "p", "", ""},
-		{"closed Binary refuses", true, false, "p", "yes", "--append-system-prompt"},
-		{"closed Binary and no flag", true, false, "", "", ""},
-		{"default Binary accepts", true, true, "p", "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := pigletBinarySystemPromptRefusal(tc.baked, tc.overlays, tc.prompt)
-			if (got != "") != (tc.wantRefused != "") || !strings.Contains(got, tc.wantInMsg) {
-				t.Fatalf("refusal = %q", got)
-			}
-		})
 	}
 }
 

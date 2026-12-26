@@ -3,15 +3,10 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/Pi-in-Go/PiG/internal/coding/pigversion"
 )
 
 // D146, two Session-replacing commands in flight. Pi starts every stdin line at once (rpc-mode.ts:833), and a replacement acts on whichever Session is current
@@ -63,119 +58,6 @@ type d146Outcome struct {
 	events   []d146Event
 	errors   []rpcRecord
 	finalSID string
-}
-
-// startD146 starts pig or the pinned Pi on a persisted source Session with the probe extension and returns the target Session file and the log.
-func startD146(t *testing.T, side string, touch bool) (p *rpcProcess, target, log string) {
-	t.Helper()
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	cwd, sessions, home := filepath.Join(dir, "cwd"), filepath.Join(dir, "sessions"), filepath.Join(dir, "home")
-	for _, d := range []string{cwd, sessions, home} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	source, target := filepath.Join(dir, "source.jsonl"), filepath.Join(dir, "target.jsonl")
-	for path, id := range map[string]string{source: d146Source, target: d146Target} {
-		if err := os.WriteFile(path, []byte(d146Fixture(id, cwd)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	log = filepath.Join(dir, "events.jsonl")
-	if err := os.WriteFile(log, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	probe := filepath.Join(root, "coding", "cli", "testdata", "d146-overlap-probe.mjs")
-	probeEnv := []string{"D146_LOG=" + log, "D146_HOLD_MS=1000", "D146_TOUCH=0"}
-	if touch {
-		probeEnv[2] = "D146_TOUCH=1"
-	}
-	common := []string{"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--system-prompt", "P.", "--model", "test-faux/faux-1", "--session", source, "--session-dir", sessions}
-	if side == "pig" {
-		env := append([]string{"HOME=" + home, "PIG_HOME=" + filepath.Join(home, ".pig"), "PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent"), "PIG_TEST_FAUX=1"}, probeEnv...)
-		return startRPCProcessAt(t, cwd, env, append(common, "-e", probe)...), target, log
-	}
-	piRoot := filepath.Join(root, "extensions", "sdk-ts", "node_modules", "@earendil-works", "pi-coding-agent")
-	metadata, err := os.ReadFile(filepath.Join(piRoot, "package.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pkg struct{ Version string }
-	if err := json.Unmarshal(metadata, &pkg); err != nil || pkg.Version != pigversion.UpstreamPackageVersion {
-		t.Fatalf("Pi version = %q, %v", pkg.Version, err)
-	}
-	env := append([]string{"HOME=" + home, "PI_HOME=" + filepath.Join(home, ".pi"), "PI_CODING_AGENT_DIR=" + filepath.Join(home, "agent"), "PI_SKIP_VERSION_CHECK=1"}, probeEnv...)
-	argv := append([]string{filepath.Join(piRoot, "dist", "cli.js"), "--mode", "rpc"}, common...)
-	argv = append(argv, "-e", filepath.Join(root, "test", "parity", "testdata", "test-faux-provider.ts"), "-e", probe)
-	return startJSONLProcessAt(t, cwd, env, "node", argv...), target, log
-}
-
-// runD146 writes the pair (in one write, or the second line once the first replacement's session_start handler runs), waits for both answers, then for a get_state answered after them, and reads the log.
-func runD146(t *testing.T, side string, pair d146Pair, during bool, touch bool) d146Outcome {
-	t.Helper()
-	p, target, log := startD146(t, side, touch)
-	p.sendJSON(map[string]any{"id": "s0", "type": "get_state"})
-	p.await("the first get_state", func(record rpcRecord) bool { return record["id"] == "s0" })
-	first, other := pair.first(target), pair.other(target)
-	if !during {
-		if _, err := io.WriteString(p.stdin, first+"\n"+other+"\n"); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		p.send(first)
-		deadline := time.Now().Add(p.budget)
-		for !d146ReplacementHandlerEntered(t, log) {
-			if time.Now().After(deadline) {
-				t.Fatalf("the first replacement's session_start handler never ran\n%s", p.stderr.String())
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		p.send(other)
-	}
-	var out d146Outcome
-	collect := func(record rpcRecord) {
-		switch record["type"] {
-		case "extension_error":
-			out.errors = append(out.errors, record)
-		case "response":
-			if record["success"] != true {
-				t.Fatalf("%v failed: %v", record["id"], record)
-			}
-		}
-	}
-	p.await("both answers", func(record rpcRecord) bool {
-		collect(record)
-		if record["type"] == "response" {
-			out.order = append(out.order, record["id"].(string))
-		}
-		return len(out.order) == 2
-	})
-	p.sendJSON(map[string]any{"id": "s1", "type": "get_state"})
-	p.await("the get_state after both answers", func(record rpcRecord) bool {
-		collect(record)
-		if record["id"] != "s1" {
-			return false
-		}
-		data, _ := record["data"].(map[string]any)
-		out.finalSID, _ = data["sessionId"].(string)
-		return true
-	})
-	data, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		var event d146Event
-		if err := json.Unmarshal([]byte(line), &event); err != nil {
-			t.Fatalf("log line %q: %v", line, err)
-		}
-		out.events = append(out.events, event)
-	}
-	return out
 }
 
 // d146ReplacementHandlerEntered reports whether a session_start handler of a replacement (not the startup one) has been entered.
@@ -327,52 +209,6 @@ func requireD146Final(t *testing.T, pair d146Pair, out d146Outcome) {
 	}
 }
 
-// D146, recorded from the pinned Pi, and a PIN: it goes red the day Pi changes what it does with two replacements in flight, which is when D146's remove-when is checked.
-// Because testdata/d146-overlap-probe.mjs holds whichever replacement's session_start enters first, Pi answers the other command first (answer order is the reverse of
-// session_start entry order; strictly b,a when the second command is written while the first handler runs, and reverse of entry order in one write where Pi has no serialization
-// between a and b), for new_session + new_session, new_session + switch_session and fork + new_session. Sent in one write, Pi sends session_shutdown to the outgoing Session
-// twice (once per command) and never to the first replacement's Session, and binds each replacement's Session once. Sent while the first replacement's handler runs, the second
-// command's session_shutdown reaches the first replacement's Session while its session_start handler still runs, and a handler that uses its captured pi after that gets the
-// stale-context extension_error.
-func TestPiOverlappingReplacementsD146(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs the pinned Pi under Node")
-	}
-	for _, pair := range d146Pairs {
-		for _, g := range d146Gaps {
-			for _, touch := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/%s/touch=%v", pair.name, g.name, touch), func(t *testing.T) {
-					out := runD146(t, "pi", pair, g.during, touch)
-					requireD146Final(t, pair, out)
-					wantOrder, err := d146PiWantOrder(pair, g.during, out.events)
-					if err != nil {
-						t.Fatalf("Pi's run of %s, %s, touch=%v: %v\nevents %+v", pair.name, g.name, touch, err, out.events)
-					}
-					// Starts: Pi beffcde92dea (#12230, #10470) makes the runtime's callback the only rebind of a replacement: AgentSessionRuntime.finishSessionReplacement
-					// (agent-session-runtime.ts:187-190) calls the callback set at rpc-mode.ts:317-319, whose rebindSession (:321) binds the extensions of the Session
-					// that replacement applied, and the closing `await rebindSession()` after runtimeHost.newSession/switchSession/fork (rpc-mode.ts:456-463, :625-647) is gone.
-					// Two replacements are two rebinds, one per Session, so each Session gets one session_start: first 1, final 1. Before the commit each command
-					// also ended with that explicit rebind, which binds whichever Session is current by then (the final one): four rebinds, first 1, final 3.
-					want := d146Shape{Order: wantOrder, Starts: map[string]int{"first": 1, "final": 1}}
-					if !g.during {
-						want.Shutdowns = map[string]string{"source": pair.reasons[0] + "," + pair.reasons[1] + ","}
-					} else {
-						want.Shutdowns = map[string]string{"source": pair.reasons[0] + ",", "first": pair.reasons[1] + ","}
-						want.ShutdownInHeldStart = true
-						if touch {
-							want.Errors = []string{"session_start: stale ctx"}
-						}
-					}
-					got := out.shape()
-					if !reflect.DeepEqual(got, want) {
-						t.Fatalf("Pi's run of %s, %s, touch=%v:\n got %+v\nwant %+v\nevents %+v", pair.name, g.name, touch, got, want, out.events)
-					}
-				})
-			}
-		}
-	}
-}
-
 func TestD146PiOrderFromEntryEvents(t *testing.T) {
 	newNew := d146Pairs[0]
 	newSwitch := d146Pairs[1]
@@ -516,36 +352,5 @@ func TestD146PiOrderFromEntryEvents(t *testing.T) {
 		ShutdownInHeldStart: false,
 	}) {
 		t.Fatalf("shutdownAfterBothExits shape = %+v, want ShutdownInHeldStart=false", got)
-	}
-}
-
-// D146, pig. The same pairs, written the same two ways, are answered in the order they were sent and every Session gets its session_shutdown once: the source by the
-// first command, the first replacement's Session by the second, after its session_start handlers returned; each replacement's Session binds once and no extension_error is
-// written, because the second replacement starts when the first applied (the <-previous wait of awaitReplacement), not while the first replacement's handler runs.
-// mutation-checked: the select on previous before replace (the start-after-previous wait) removed; see D146's Evidence for what the run does then.
-func TestRPCOverlappingReplacementsRunOneAfterTheOtherD146(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary")
-	}
-	for _, pair := range d146Pairs {
-		for _, g := range d146Gaps {
-			for _, touch := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/%s/touch=%v", pair.name, g.name, touch), func(t *testing.T) {
-					out := runD146(t, "pig", pair, g.during, touch)
-					requireD146Final(t, pair, out)
-					want := d146Shape{
-						Order:     "a,b",
-						Shutdowns: map[string]string{"source": pair.reasons[0] + ",", "first": pair.reasons[1] + ","},
-						// One rebind per replacement, the runtime's callback (rpcHost.bind), so each Session gets one session_start: the second rebind of each command
-						// (rpcHost.rebindAgain, `err = host.rebindAgain(ctx)` in awaitReplacement's replace functions) was deleted by the follow of Pi beffcde92dea
-						// (4da149a979), which made it two per Session.
-						Starts: map[string]int{"first": 1, "final": 1},
-					}
-					if got := out.shape(); !reflect.DeepEqual(got, want) {
-						t.Fatalf("pig's run of %s, %s, touch=%v:\n got %+v\nwant %+v\nevents %+v", pair.name, g.name, touch, got, want, out.events)
-					}
-				})
-			}
-		}
 	}
 }

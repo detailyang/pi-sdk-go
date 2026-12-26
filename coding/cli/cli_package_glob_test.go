@@ -1,10 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
-	"errors"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -140,56 +136,6 @@ func TestReloadSnapshotReportsCLIPackageGlobThrow(t *testing.T) {
 			snapshot := reloadResourceSnapshotProvider(cwd, agentDir, sm, Args{Extensions: []string{"npm:eprobe"}}, nil)()
 			if snapshot.Err == nil || snapshot.Err.Error() != tc.want {
 				t.Fatalf("snapshot error = %v, want %q", snapshot.Err, tc.want)
-			}
-		})
-	}
-}
-
-// main.ts:736-787 and resource-loader.ts:525-528, 676-680: startup stops with the -e source's SyntaxError after the settings errors and before any extension factory runs. Without --approve, a Project with settings goes through the pre-trust load, where Pi throws before the user extension's factory; with it, the final load throws. Each stage needs its own check.
-func TestStartupStopsAtACLIPackageGlobThrow(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	for _, tc := range []struct {
-		name, source, fields, settings string
-		approve                        bool
-		want                           string
-	}{
-		{"final load, npm source", "npm:eprobe", cliThrowingPrompts, `{}`, true, cliGlobThrowMessage()},
-		{"final load, git source", cliGitSource, cliThrowingPrompts, `{}`, true, cliGlobThrowMessage()},
-		{"final load, settings first", "npm:eprobe", cliThrowingPrompts, `{"skills":["file:///a%2Fb"]}`, true, invalidFileURLMessage()},
-		{"pre-trust load, npm source", "npm:eprobe", cliThrowingPrompts, `{}`, false, cliGlobThrowMessage()},
-		{"pre-trust load, settings first", "npm:eprobe", cliThrowingPrompts, `{"skills":["file:///a%2Fb"]}`, false, invalidFileURLMessage()},
-		{"pre-trust load, no throw", "npm:eprobe", `"pi":{"extensions":["extensions/a.js"]}`, `{}`, false, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			cwd, agentDir := filepath.Join(root, "project"), filepath.Join(root, "agent")
-			marker := filepath.Join(root, "factory-ran")
-			quoted, err := json.Marshal(marker)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeResourceLoaderFixture(t, filepath.Join(codingagent.ProjectConfigDir(cwd), "settings.json"), `{}`)
-			writeResourceLoaderFixture(t, filepath.Join(agentDir, "settings.json"), tc.settings)
-			writeResourceLoaderFixture(t, filepath.Join(agentDir, "extensions", "probe.js"), `import {writeFileSync} from "node:fs"; export default function() { writeFileSync(`+string(quoted)+`, "ran"); }`)
-			writeCLIGlobPackage(t, cliGlobPackageRoot(t, agentDir, tc.source), tc.fields)
-			args := []string{"--no-session", "-e", tc.source, "--print", "hello"}
-			if tc.approve {
-				args = append([]string{"--approve"}, args...)
-			}
-			run := runPigStartup(t, binary, root, agentDir, cwd, "", args...)
-			_, statErr := os.Stat(marker)
-			if tc.want == "" {
-				if statErr != nil {
-					t.Fatalf("the pre-trust factory did not run: %v; startup %v, stderr %q", statErr, run.err, run.stderr)
-				}
-				return
-			}
-			if !os.IsNotExist(statErr) {
-				t.Fatalf("an extension factory ran before the -e source's throw: %v", statErr)
-			}
-			var exitErr *exec.ExitError
-			if !errors.As(run.err, &exitErr) || exitErr.ExitCode() != 1 || run.stdout != "" || run.stderr != "Error: "+tc.want+"\n" {
-				t.Fatalf("startup = %v, stdout %q, stderr %q; want exit 1 and %q", run.err, run.stdout, run.stderr, tc.want)
 			}
 		})
 	}

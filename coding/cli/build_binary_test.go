@@ -68,12 +68,3 @@ func compilePigBinary(ctx context.Context, release, race bool) (string, error) {
 	}
 	return out, nil
 }
-
-func buildPigBinaryForSignalTest(t *testing.T) string {
-	t.Helper()
-	out, err := pigTestBinary.get(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}

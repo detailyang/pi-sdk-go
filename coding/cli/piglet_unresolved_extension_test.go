@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,35 +42,6 @@ func TestResolvePigletExtConfigsKeepsUnresolvedExtensionAsFailure(t *testing.T) 
 	}
 	if diagnostic.Type != "error" {
 		t.Fatalf("diagnostic type = %q, want error", diagnostic.Type)
-	}
-}
-
-// Pi exits 1 with the error and the `-ne` hint when an extension fails to load
-// (main.ts:913-923). The failure must not be a stderr warning that the
-// alternate screen hides.
-func TestPigletUnresolvedExtensionFailsStartupLikeBrokenExtension(t *testing.T) {
-	home := t.TempDir()
-	agentDir, cwd := filepath.Join(home, "agent"), filepath.Join(home, "cwd")
-	for _, dir := range []string{agentDir, cwd} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pigletPath := writeUnresolvedExtensionPiglet(t, filepath.Join(home, "piglets"))
-	binary := buildPigBinaryForSignalTest(t)
-
-	failed := runRPCStartup(t, binary, home, agentDir, cwd, "--piglet", pigletPath)
-	var exitErr *exec.ExitError
-	if !errors.As(failed.err, &exitErr) || exitErr.ExitCode() != 1 {
-		t.Fatalf("startup error = %v, want exit status 1\nstderr:\n%s", failed.err, failed.stderr)
-	}
-	lines := strings.Split(strings.TrimSpace(failed.stderr), "\n")
-	wantHint := `Hint: Start without extensions using "pig -ne".`
-	if len(lines) < 2 || !strings.HasPrefix(lines[len(lines)-2], "Error: Failed to load extension ") || !strings.Contains(lines[len(lines)-2], "missing-ext") || lines[len(lines)-1] != wantHint {
-		t.Fatalf("stderr does not end with the extension failure and hint:\n%s", failed.stderr)
-	}
-	if strings.Contains(failed.stderr, "warning: extension") {
-		t.Fatalf("failure still reported as a warning:\n%s", failed.stderr)
 	}
 }
 

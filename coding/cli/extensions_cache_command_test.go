@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,68 +14,6 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/bytesize"
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
-
-func TestExtensionsCacheStatsAndPruneUseManagedRootsOnly(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("PIG_HOME", home)
-	t.Setenv("PIG_CODING_AGENT_DIR", filepath.Join(home, "agent"))
-	entry := filepath.Join(home, "cache", "ext", "fixture-hash")
-	published, err := runtimecell.PublishArtifact(context.Background(), entry, "bin", "hash", "go", func(scratch string) (string, error) {
-		artifact := filepath.Join(scratch, "bin")
-		return artifact, os.WriteFile(artifact, []byte("artifact"), 0o755)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	usagePath := filepath.Join(published.Dir, "usage.json")
-	usageBefore, err := os.ReadFile(usagePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	usageInfoBefore, err := os.Stat(usagePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	stdout, stderr, code := captureStdoutStderr(t, func() int {
-		return runExtensionsCommand([]string{"extensions", "cache", "stats", "--json"})
-	})
-	if code != 0 || stderr != "" {
-		t.Fatalf("stats code=%d stdout=%s stderr=%s", code, stdout, stderr)
-	}
-	var stats runtimecell.CacheReport
-	if err := json.Unmarshal([]byte(stdout), &stats); err != nil {
-		t.Fatal(err)
-	}
-	if len(stats.Entries) != 1 || stats.Entries[0].Path != published.Dir {
-		t.Fatalf("stats = %#v", stats)
-	}
-	usageAfter, _ := os.ReadFile(usagePath)
-	usageInfoAfter, _ := os.Stat(usagePath)
-	if !bytes.Equal(usageAfter, usageBefore) || !usageInfoAfter.ModTime().Equal(usageInfoBefore.ModTime()) {
-		t.Fatal("cache inspection updated successful-use metadata")
-	}
-
-	stdout, stderr, code = captureStdoutStderr(t, func() int {
-		return runExtensionsCommand([]string{"extensions", "cache", "prune", "--retention", "1ns", "--dry-run", "--json"})
-	})
-	if code != 0 || stderr != "" || !strings.Contains(stdout, `"removed":1`) {
-		t.Fatalf("dry-run code=%d stdout=%s stderr=%s", code, stdout, stderr)
-	}
-	if _, err := os.Stat(entry); err != nil {
-		t.Fatalf("dry-run removed entry: %v", err)
-	}
-
-	stdout, stderr, code = captureStdoutStderr(t, func() int {
-		return runExtensionsCommand([]string{"extensions", "cache", "prune", "--retention", "1ns", "--json"})
-	})
-	if code != 0 || stderr != "" || !strings.Contains(stdout, `"removed":1`) {
-		t.Fatalf("prune code=%d stdout=%s stderr=%s", code, stdout, stderr)
-	}
-	if _, err := os.Stat(entry); !os.IsNotExist(err) {
-		t.Fatalf("wet prune retained entry: %v", err)
-	}
-}
 
 func TestCacheSizeFlagParses(t *testing.T) {
 	for input, want := range map[string]int64{"1KiB": 1024, "2MB": 2_000_000, "17": 17} {
@@ -118,13 +53,6 @@ func TestTouchUsageThrottlesWritesAndFutureTimestamps(t *testing.T) {
 	third, _ := os.Stat(path)
 	if !third.ModTime().Equal(first.ModTime()) {
 		t.Fatal("future usage timestamp was overwritten")
-	}
-}
-
-func TestCachePruneFailsClosedWhenCurrentRootsDoNotResolve(t *testing.T) {
-	err := requireCompleteCurrentCacheRoots([]error{errors.New("source hash failed")})
-	if err == nil || !strings.Contains(err.Error(), "cache was not pruned") {
-		t.Fatalf("guard error = %v", err)
 	}
 }
 

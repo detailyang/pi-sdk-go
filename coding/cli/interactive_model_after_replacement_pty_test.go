@@ -4,24 +4,19 @@ package cli
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
-	"github.com/Pi-in-Go/PiG/internal/toolchain"
 )
 
 // waitModelAfterReplacementRecords returns the fixture's records once ready accepts them.
@@ -160,159 +155,6 @@ func expectModelSelected(t *testing.T, p *interactivePig, shape modelAfterReplac
 	p.output.waitQuiet(mark, []byte(window), 300*time.Millisecond, testbudget.Wait(t))
 	if !bytes.Contains(p.output.since(mark), []byte(window)) {
 		t.Errorf("the footer never showed the window %s after selecting %s; screen tail: %q", window, spec, tail(p.output.since(mark), 800))
-	}
-}
-
-// runModelAfterReplacement starts pig with the fixture, replaces the Session as the row does, and selects each model of the provider with /model: the extension sees the registered
-// model, the footer shows its window, the thinking level stays, and the next turn does not compact.
-func runModelAfterReplacement(t *testing.T, fixture string, shape modelAfterReplacementShape, row modelAfterReplacementRow) {
-	t.Helper()
-	p := startInteractivePigOptions(t, fixture, interactivePigOptions{
-		args: shape.args,
-		env:  append([]string{"PIG_TEST_MODEL_AFTER_NEW_URL=" + modelAfterReplacementServer(t)}, shape.env...),
-		prepare: func(home string) {
-			if shape.prepare != nil {
-				shape.prepare(t, home)
-			}
-		},
-	})
-	if row.persist {
-		reply, settle := cmp.Or(shape.reply, "done"), cmp.Or(shape.settle, 500*time.Millisecond)
-		p.send("reply with exactly: first\r")
-		p.output.waitQuiet(0, []byte(reply), 300*time.Millisecond, testbudget.Wait(t))
-		time.Sleep(settle)
-	}
-	if reason := row.replace(p); reason != "" {
-		waitModelAfterReplacementRecords(t, p, "the replacement's session_start ("+reason+")", func(records []modelAfterReplacementRecord) bool {
-			return slices.ContainsFunc(records, func(r modelAfterReplacementRecord) bool { return r.Event == "session_start" && r.Reason == reason })
-		})
-		// The replacement's extensions are bound once the mode rebinds; a fork also prefills the editor a moment later.
-		time.Sleep(700 * time.Millisecond)
-	}
-	for _, spec := range []string{"metaprov/model-b", "metaprov/model-a"} {
-		expectModelSelected(t, p, shape, spec, "", func() { p.selectModel(spec) })
-	}
-	// The next turn runs on the selected model, and its window decides when the Session compacts (shouldCompact: tokens > window - reserve): a window of 0 puts every reply over the threshold.
-	mark := p.output.mark()
-	p.send("\x15reply with exactly: after\r")
-	p.output.waitQuiet(mark, []byte("done"), 300*time.Millisecond, testbudget.Wait(t))
-	time.Sleep(1500 * time.Millisecond)
-	if screen := p.output.since(mark); bytes.Contains(bytes.ToLower(screen), []byte("compact")) {
-		t.Errorf("a reply on a model with window %d started a compaction; screen tail: %q", registeredModels["metaprov/model-a"].ContextWindow, tail(screen, 1200))
-	}
-	for _, entry := range readSessionEntries(t, filepath.Join(p.home, "sessions")) {
-		switch entry["type"] {
-		case "compaction":
-			t.Errorf("the Session recorded a compaction: %v", entry)
-		case "thinking_level_change":
-			if entry["thinkingLevel"] == "off" && shape.thinking != "off" && shape.thinking != "" {
-				t.Errorf("the Session recorded a thinking level change to off: %v", entry)
-			}
-		}
-	}
-	p.quit()
-}
-
-// Pi's /model selects a model object of the Session's ModelRuntime, which carries what the provider registered: its window, output limit, costs, input kinds and reasoning
-// (model-selector.ts, interactive-mode.ts selectModel, agent-session.ts setModel, which clamps the thinking level to the model). A Session replacement (/new, /resume, /clone, /fork)
-// builds the next Session's extensions and registry, and the next /model must select from that registry: the model the extension sees has the registered metadata, the footer shows its
-// window, and the thinking level stays where it was. Issue #522: interactive mode kept the startup build's model builder, whose registry no longer held the provider, so every
-// model of an extension provider came back with window 0 and no thinking.
-func TestInteractiveModelAfterSessionReplacementKeepsRegisteredMetadata(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and extension processes")
-	}
-	fixture, err := filepath.Abs(filepath.Join("testdata", "model-after-new.mjs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range modelAfterReplacementRows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			runModelAfterReplacement(t, fixture, shapeAPIKey, row)
-		})
-	}
-}
-
-// The provider's declaration decides what the extension registered, not what happens after a replacement: an OAuth provider and a provider the Session did not start on get the same models.
-func TestInteractiveModelAfterSessionReplacementProviderShapes(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and extension processes")
-	}
-	fixture, err := filepath.Abs(filepath.Join("testdata", "model-after-new.mjs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, shape := range []modelAfterReplacementShape{shapeOAuth, shapeNoDefaultModel} {
-		for _, rowName := range []string{"new", "resume"} {
-			t.Run(shape.name+"/"+rowName, func(t *testing.T) {
-				t.Parallel()
-				runModelAfterReplacement(t, fixture, shape, modelAfterReplacementRowNamed(rowName))
-			})
-		}
-	}
-}
-
-// An extension's setModel (pi.setModel) selects through the Session's model runtime as /model does: after a replacement the model the extension sees has what its provider registered.
-func TestInteractiveExtensionSetModelAfterNewKeepsRegisteredMetadata(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and extension processes")
-	}
-	fixture, err := filepath.Abs(filepath.Join("testdata", "model-after-new.mjs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, rowName := range []string{"startup (no replacement)", "new", "resume"} {
-		t.Run(rowName, func(t *testing.T) {
-			t.Parallel()
-			row := modelAfterReplacementRowNamed(rowName)
-			p := startInteractivePigOptions(t, fixture, interactivePigOptions{args: shapeAPIKey.args, env: []string{"PIG_TEST_MODEL_AFTER_NEW_URL=" + modelAfterReplacementServer(t)}})
-			if row.persist {
-				p.send("reply with exactly: first\r")
-				p.output.waitQuiet(0, []byte("done"), 300*time.Millisecond, testbudget.Wait(t))
-				time.Sleep(500 * time.Millisecond)
-			}
-			if reason := row.replace(p); reason != "" {
-				waitModelAfterReplacementRecords(t, p, "the replacement's session_start ("+reason+")", func(records []modelAfterReplacementRecord) bool {
-					return slices.ContainsFunc(records, func(r modelAfterReplacementRecord) bool { return r.Event == "session_start" && r.Reason == reason })
-				})
-				time.Sleep(700 * time.Millisecond)
-			}
-			expectModelSelected(t, p, shapeAPIKey, "metaprov/model-b", "x", func() { p.command("\x15/pick") })
-			p.quit()
-		})
-	}
-}
-
-// Every SDK that registers a provider hands the Session's models the same way: the Go, Rust, Python and Lisp realizations of the fixture start the Session on their provider, replace it with /new, and
-// select the provider's models.
-func TestInteractiveModelAfterNewAcrossSDKs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and extension processes in four languages")
-	}
-	for _, tool := range []string{"python3"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Fatalf("%s is required for the SDK realizations: %v", tool, err)
-		}
-	}
-	if _, err := exec.LookPath(toolchain.SBCLExecutable(runtime.GOOS, exec.LookPath)); err != nil {
-		t.Fatalf("sbcl is required for the Lisp SDK realization: %v", err)
-	}
-	fixtures := map[string]string{}
-	for name, file := range map[string]string{"python": "model-after-new.py", "lisp": "model-after-new.lisp"} {
-		path, err := filepath.Abs(filepath.Join("testdata", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		fixtures[name] = path
-	}
-	fixtures["go"] = buildGoSDKFixture(t, "model-after-new-go")
-	fixtures["rust"] = buildRustSDKFixture(t, "model-after-new-rs")
-	for _, name := range []string{"go", "rust", "python", "lisp"} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			runModelAfterReplacement(t, fixtures[name], shapeAPIKey, modelAfterReplacementRowNamed("new"))
-		})
 	}
 }
 

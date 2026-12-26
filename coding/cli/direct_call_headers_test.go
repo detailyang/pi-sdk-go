@@ -1,13 +1,10 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -76,53 +73,5 @@ func requireDirectCallHeaders(t *testing.T, api string, requests []http.Header) 
 	}
 	if piIdentity.MatchString(requests[0].Get("User-Agent")) {
 		t.Fatalf("User-Agent = %q identifies the request as Pi", requests[0].Get("User-Agent"))
-	}
-}
-
-// Through `pig provider-bridge` (StreamAPILeaf), for an API-key provider (Anthropic) and an OpenAI-compatible one on a custom base URL.
-func TestProviderBridgeRequestCarriesOnlyTheIdentityUserAgent(t *testing.T) {
-	for _, api := range []string{"openai-completions", "anthropic-messages"} {
-		for _, simple := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/simple=%v", api, simple), func(t *testing.T) {
-				server := newHeaderSetServer(t, api)
-				run := startBridge(t)
-				line, err := json.Marshal(map[string]any{
-					"id": "h", "type": "stream", "simple": simple,
-					"model": map[string]any{"provider": "bench", "id": "bench-1", "name": "Bench", "api": api, "baseUrl": server.URL + "/v1", "reasoning": false,
-						"input": []string{"text"}, "contextWindow": 128000, "maxTokens": 4096, "cost": map[string]any{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}},
-					"request": map[string]any{"messages": []any{map[string]any{"role": "user", "content": "hi", "timestamp": 0}}, "apiKey": "bridge-test-key"},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeBridge(t, run.stdin, string(line)+"\n")
-				run.until(t, "h", "result")
-				requireDirectCallHeaders(t, api, server.snapshot())
-			})
-		}
-	}
-}
-
-// Through the compat entry: a Node extension's pi-ai completeSimple reaches the host's provider with the same header set.
-func TestNodeCompatCompletionRequestCarriesOnlyTheIdentityUserAgent(t *testing.T) {
-	nodeDir := realNodeDir(t)
-	fixture, err := filepath.Abs(filepath.Join("testdata", "node-identity-probe.mjs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ api, provider string }{{"openai-completions", "gateway"}, {"anthropic-messages", "anthropic"}} {
-		t.Run(tc.api, func(t *testing.T) {
-			server := newHeaderSetServer(t, tc.api)
-			home := t.TempDir()
-			env := []string{
-				"HOME=" + home, "PIG_HOME=" + filepath.Join(home, "pig"), "PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent"),
-				"PIG_OFFLINE=1", "FORCE_COLOR=0", "PI_TELEMETRY=1", "PATH=" + nodeDir + string(os.PathListSeparator) + os.Getenv("PATH"),
-			}
-			p := startRPCProcessAt(t, t.TempDir(), env, "--no-extensions", "-e", fixture, "--no-session")
-			p.send(fmt.Sprintf(`{"id":"probe","type":"prompt","message":"/probe stream %s %s/v1 %s"}`, tc.provider, server.URL, tc.api))
-			p.await("probe prompt response", func(record rpcRecord) bool { return record["type"] == "response" && record["id"] == "probe" })
-			requireDirectCallHeaders(t, tc.api, server.snapshot())
-			p.closeAndWait("after the probe")
-		})
 	}
 }

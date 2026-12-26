@@ -1,17 +1,13 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
-	"reflect"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -86,82 +82,4 @@ func codexRPCServer(t *testing.T, mode, fixture string, release <-chan struct{})
 	server.Start()
 	t.Cleanup(server.Close)
 	return server
-}
-
-func TestRPCCodexSSEStartMatchesPi(t *testing.T) {
-	t.Parallel()
-	data, err := os.ReadFile(codexRPCOraclePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var oracle struct {
-		Fixtures map[string]string          `json:"fixtures"`
-		RPC      map[string]json.RawMessage `json:"rpc"`
-	}
-	if err := json.Unmarshal(data, &oracle); err != nil {
-		t.Fatal(err)
-	}
-	claims, _ := json.Marshal(map[string]any{"https://api.openai.com/auth": map[string]string{"chatgpt_account_id": "acct"}})
-	token := "h." + base64.RawURLEncoding.EncodeToString(claims) + ".s"
-	runs := codexRPCOracleRuns(t)
-	for _, mode := range []string{"buffered", "pending"} {
-		t.Run(mode, func(t *testing.T) {
-			var want struct {
-				Content    json.RawMessage `json:"content"`
-				StopReason string          `json:"stopReason"`
-				ResponseID *string         `json:"responseId"`
-				Usage      int             `json:"usage"`
-			}
-			if err := json.Unmarshal(oracle.RPC[mode+"/tool"], &want); err != nil {
-				t.Fatal(err)
-			}
-			for run := range runs {
-				t.Run(fmt.Sprintf("run-%d", run), func(t *testing.T) {
-					release := make(chan struct{})
-					server := codexRPCServer(t, mode, oracle.Fixtures["tool"], release)
-					dir := t.TempDir()
-					agent := filepath.Join(dir, "agent")
-					if err := os.MkdirAll(agent, 0o755); err != nil {
-						t.Fatal(err)
-					}
-					models, _ := json.Marshal(map[string]any{"providers": map[string]any{"p": map[string]any{
-						"api": "openai-codex-responses", "baseUrl": server.URL, "apiKey": token,
-						"models": []any{map[string]any{"id": "strict", "name": "strict", "reasoning": false, "input": []string{"text"}, "cost": map[string]int{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}, "contextWindow": 128000, "maxTokens": 1000}},
-					}}})
-					for name, content := range map[string]string{"models.json": string(models), "settings.json": `{"transport":"sse"}`} {
-						if err := os.WriteFile(filepath.Join(agent, name), []byte(content), 0o600); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if err := os.WriteFile(filepath.Join(dir, "parity-read-target.txt"), []byte("x\n"), 0o600); err != nil {
-						t.Fatal(err)
-					}
-					p := startRPCProcessAt(t, dir, []string{"HOME=" + dir, "PIG_HOME=" + filepath.Join(dir, "home"), "PIG_CODING_AGENT_DIR=" + agent},
-						"--offline", "--no-extensions", "--model", "p/strict", "--no-context-files", "--no-skills", "--no-session")
-					p.send(`{"id":"read","type":"prompt","message":"READ"}`)
-					var start map[string]any
-					p.await("assistant message_start", func(record rpcRecord) bool {
-						message, _ := record["message"].(map[string]any)
-						if record["type"] == "message_start" && message["role"] == "assistant" {
-							start = message
-							return true
-						}
-						return false
-					})
-					close(release)
-					encoded, _ := json.Marshal(start)
-					var got codexRPCStart
-					if err := json.Unmarshal(encoded, &got); err != nil {
-						t.Fatal(err)
-					}
-					var gotContent, wantContent any
-					_ = json.Unmarshal(got.Content, &gotContent)
-					_ = json.Unmarshal(want.Content, &wantContent)
-					if !reflect.DeepEqual(gotContent, wantContent) || got.StopReason != want.StopReason || !reflect.DeepEqual(got.ResponseID, want.ResponseID) || got.Usage.TotalTokens != want.Usage {
-						t.Fatalf("start = %s\nPi = %s", strings.TrimSpace(string(encoded)), strings.TrimSpace(string(oracle.RPC[mode+"/tool"])))
-					}
-				})
-			}
-		})
-	}
 }

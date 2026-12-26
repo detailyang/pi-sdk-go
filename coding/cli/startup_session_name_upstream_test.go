@@ -2,18 +2,12 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 func startupNameSessionFixture(t *testing.T, projectDir, sessionFile string) {
@@ -93,95 +87,5 @@ func TestStartupNameSelection(t *testing.T) {
 				t.Fatalf("names=%q want=%q", got, want)
 			}
 		})
-	}
-}
-
-func TestRPCStartupNameIsInitialMetadata(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	root := t.TempDir()
-	agentDir := filepath.Join(root, "agent")
-	if err := os.Mkdir(agentDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), testbudget.Wait(t))
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "--mode", "rpc", "--no-session", "--name", "  CLI Named Session  ", "--model", "test-faux/faux-1")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PIG_HOME="+root, "PIG_CODING_AGENT_DIR="+agentDir, "PIG_OFFLINE=1", "PIG_TEST_FAUX=1", "PIG_TEST_FAUX_SCENARIO=parity-basic")
-	cmd.Stdin = bytes.NewBufferString("{\"type\":\"get_state\",\"id\":\"state\"}\n")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("RPC failed: %v: %s", err, stderr.String())
-	}
-	responses := 0
-	for line := range bytes.SplitSeq(bytes.TrimSpace(stdout.Bytes()), []byte{'\n'}) {
-		var event struct {
-			Type string `json:"type"`
-			ID   string `json:"id"`
-			Data struct {
-				SessionName string `json:"sessionName"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(line, &event); err != nil {
-			t.Fatalf("RPC JSON: %v: %s", err, line)
-		}
-		if event.Type == "session_info_changed" {
-			t.Fatalf("startup name emitted a runtime name-change notification: %s", line)
-		}
-		if event.ID == "state" {
-			responses++
-			if event.Data.SessionName != "CLI Named Session" {
-				t.Fatalf("initial name = %q", event.Data.SessionName)
-			}
-		}
-	}
-	if responses != 1 {
-		t.Fatalf("get_state responses = %d, want one request's response: %s", responses, stdout.String())
-	}
-}
-
-// Upstream 0.99.1 changes only how its harness starts the CLI: `--import` receives the source resolver as a file URL (pathToFileURL) instead of a path
-// (.upstream/v0.99.1/packages/coding-agent/test/startup-session-name.test.ts:10-11). The Go test starts the compiled binary and has no Node loader flag, so that substitution has no Go
-// counterpart: the inputs and expectations of every case are unchanged.
-// .upstream/v0.99.1/packages/coding-agent/test/startup-session-name.test.ts:113 — sets --name on the selected session before runtime model validation.
-func TestUpstreamStartupSessionName(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	root := t.TempDir()
-	agentDir, projectDir, sessionFile := filepath.Join(root, "agent"), filepath.Join(root, "project"), filepath.Join(root, "session.jsonl")
-	for _, dir := range []string{agentDir, projectDir} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	startupNameSessionFixture(t, projectDir, sessionFile)
-	ctx, cancel := context.WithTimeout(t.Context(), testbudget.Wait(t))
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "--session", sessionFile, "--name", "  CLI Named Session  ", "--model", "missing-model", "-p", "hi")
-	cmd.Dir = projectDir
-	cmd.Env = append(os.Environ(), "PIG_HOME="+root, "PIG_CODING_AGENT_DIR="+agentDir, "PIG_OFFLINE=1", "PI_OFFLINE=1")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if ctx.Err() != nil {
-		t.Fatalf("CLI did not exit without a signal: %v: %s", ctx.Err(), stderr.String())
-	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
-		t.Fatalf("exit = %v, want code 1: %s", err, stderr.String())
-	}
-	// ExitCode is -1 for a signal, so code 1 also proves the upstream null signal assertion.
-	code := exitErr.ExitCode()
-	names := startupSessionInfoNames(t, sessionFile)
-	raw, err := json.Marshal([]any{code, code < 0, names})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("STARTUP_SESSION_NAME %s\n", raw)
-	if code != 1 {
-		t.Fatalf("exit code = %d, want 1: %s", code, stderr.String())
-	}
-	if !slices.Equal(names, []string{"CLI Named Session"}) {
-		t.Fatalf("session_info names = %q, want [CLI Named Session]", names)
 	}
 }

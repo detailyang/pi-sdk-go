@@ -2,18 +2,11 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
-	"github.com/Pi-in-Go/PiG/internal/codingagent"
-	"github.com/Pi-in-Go/PiG/internal/configroot"
-	"github.com/Pi-in-Go/PiG/internal/crash"
 )
 
 // The daily collection of the shared extension cache runs in the background, after a mode has taken over the
@@ -58,29 +51,6 @@ func scheduleAutomaticExtensionCacheGC(configs []subprocess.ExtConfig) {
 	extensionCacheGC.configs = append([]subprocess.ExtConfig(nil), configs...)
 }
 
-// startAutomaticExtensionCacheGC starts the scheduled collection in the background and returns at once. It
-// starts nothing when no extension load scheduled one, and a process starts at most one. The collection runs
-// until it finishes or ctx is cancelled or stopAutomaticExtensionCacheGC is called.
-func startAutomaticExtensionCacheGC(ctx context.Context) {
-	extensionCacheGC.mu.Lock()
-	defer extensionCacheGC.mu.Unlock()
-	if !extensionCacheGC.scheduled || extensionCacheGC.started {
-		return
-	}
-	extensionCacheGC.started = true
-	runCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	extensionCacheGC.cancel, extensionCacheGC.done = cancel, done
-	configs, run := extensionCacheGC.configs, automaticCacheGCRun
-	go func() {
-		defer crash.Recover()
-
-		defer close(done)
-		defer cancel()
-		recordAutomaticCacheGCResult(runCtx, run(runCtx, configs))
-	}()
-}
-
 // stopAutomaticExtensionCacheGC cancels the collection and waits for it to unwind, for a bounded time, so a
 // file system call that does not return cannot hold the process open. An unfinished collection leaves
 // tombstones the next collection removes.
@@ -96,33 +66,4 @@ func stopAutomaticExtensionCacheGC() {
 	case <-done:
 	case <-time.After(automaticCacheGCStopWait):
 	}
-}
-
-func automaticCacheGCFailurePath() string {
-	return filepath.Join(configroot.CacheRoot(codingagent.ConfigRoot()), ".auto-gc.error")
-}
-
-// recordAutomaticCacheGCResult keeps a failure where `pig extensions cache stats` shows it. The collection
-// runs while a terminal UI owns the screen, so it never prints. A cancelled collection records nothing.
-func recordAutomaticCacheGCResult(ctx context.Context, err error) {
-	path := automaticCacheGCFailurePath()
-	switch {
-	case err == nil:
-		_ = os.Remove(path)
-	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
-	default:
-		if os.MkdirAll(filepath.Dir(path), 0o755) == nil {
-			// pig additive (D20): the status file is best effort; the failure has no other place to go while a UI owns the screen.
-			_ = os.WriteFile(path, []byte(err.Error()+"\n"), 0o644)
-		}
-	}
-}
-
-// readAutomaticCacheGCFailure returns the last background collection's failure, or "".
-func readAutomaticCacheGCFailure() string {
-	data, err := os.ReadFile(automaticCacheGCFailurePath())
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
 }

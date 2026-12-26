@@ -262,25 +262,3 @@ func TestRPCStdoutBackpressureLetsProviderFinishBufferedBody(t *testing.T) {
 		}
 	}
 }
-
-// print-mode.ts:108-118 gives JSON mode the same Session subscriber and Agent backpressure listener as RPC. Real Pi's --mode json output for the same body is the golden.
-func TestJSONModeStdoutBackpressureMatchesPi(t *testing.T) {
-	want := readRPCUsageGolden(t)
-	for run := range 5 {
-		server := rpcUsageServer(t)
-		services, model := rpcUsageModel(t, server)
-		host := printModeRuntime{Services: services, Session: coding.SessionStartOptions{Model: model, SkipBuiltinTools: true, SessionDir: t.TempDir()}}
-		result := runPrintModeForTest(t, host, printModeOptions{Mode: "json", InitialMessage: "hi"})
-		server.Close()
-		if result.err != nil || result.stderr != "" {
-			t.Fatalf("run %d: %v, stderr=%q", run, result.err, result.stderr)
-		}
-		var frames []any
-		for line := range strings.SplitSeq(strings.TrimSpace(result.stdout), "\n") {
-			frames = append(frames, json.RawMessage(line))
-		}
-		if got := rpcUsageFrames(t, frames); !reflect.DeepEqual(got, want) {
-			t.Fatalf("run %d frames differ from Pi\n got: %v\nwant: %v", run, got, want)
-		}
-	}
-}

@@ -6,11 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
-
-	"github.com/Pi-in-Go/PiG/internal/testenv"
 )
 
 // idleShutdownFactory is a conventional Go factory (a packed runtime cell member, D20). The primary member requests shutdown from a goroutine while the session is idle; every member logs its session_shutdown.
@@ -75,41 +71,4 @@ func writeIdleShutdownFactory(t *testing.T, name string, requests bool) string {
 		t.Fatal(err)
 	}
 	return root
-}
-
-// Pi 1.5.0 and Pi main: ctx.shutdown() returns at once and the check runs on the next tick, so the code after the call runs before session_shutdown (rpc-mode.ts shutdownHandler, setImmediate). A Go SDK's ctx.Shutdown() is a synchronous host call: the host must not run the shutdown check on the caller's goroutine, or the call blocks until the session_shutdown handlers ran and the process exits first (Pi main 1708b4788).
-func TestRPCGoSDKIdleShutdownReturnsBeforeSessionShutdown(t *testing.T) {
-	for _, layout := range []struct {
-		name    string
-		args    func(t *testing.T) []string
-		wantEnd []string
-	}{
-		{"isolated", func(t *testing.T) []string { return []string{"-e", buildGoSDKFixture(t, "rpc-idle-shutdown-go")} }, []string{"session_shutdown"}},
-		{"packed one member", func(t *testing.T) []string { return []string{"-e", writeIdleShutdownFactory(t, "idleprimary", true)} }, []string{"idleprimary:session_shutdown"}},
-		{"packed two members", func(t *testing.T) []string {
-			return []string{"-e", writeIdleShutdownFactory(t, "idleprimary", true), "-e", writeIdleShutdownFactory(t, "idlesecond", false)}
-		}, []string{"idleprimary:session_shutdown", "idlesecond:session_shutdown"}},
-	} {
-		t.Run(layout.name, func(t *testing.T) {
-			logPath := filepath.Join(t.TempDir(), "log.txt")
-			home := t.TempDir()
-			testenv.DisableGoTelemetryForChild(t, home)
-			env := []string{"HOME=" + home, "PIG_HOME=" + filepath.Join(home, ".pig"), "PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent"), "PIG_TEST_FAUX=1", "PIG_TEST_FAUX_SCENARIO=parity-basic", "SP_LOG=" + logPath}
-			args := append([]string{"--no-extensions", "--no-skills", "--no-prompt-templates", "--no-session", "--model", "test-faux/faux-1"}, layout.args(t)...)
-			p := startRPCProcessAt(t, t.TempDir(), env, args...)
-			awaitReady(p)
-			drainRPCOutput(p)
-			p.waitForExit("after an idle ctx.Shutdown() with stdin open")
-			data, _ := os.ReadFile(logPath)
-			got := strings.Fields(string(data))
-			for _, line := range layout.wantEnd {
-				if !slices.Contains(got, line) {
-					t.Fatalf("extension log = %v, want %q", got, line)
-				}
-			}
-			if len(got) < 2 || got[0] != "before" || got[1] != "after" {
-				t.Fatalf("extension log = %v, want the statement after ctx.Shutdown() to run before any session_shutdown", got)
-			}
-		})
-	}
 }

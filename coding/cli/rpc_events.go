@@ -434,22 +434,6 @@ func rpcToolResultMessage(message agent.ToolResultMessage) (any, error) {
 	return out, nil
 }
 
-// rpcToolResultPayload preserves absent text separately from an explicit empty text block.
-func rpcToolResultPayload(text *string, images []ai.ImageContent, details any) any {
-	content := make([]any, 0, 1+len(images))
-	if text != nil {
-		content = append(content, rpcObject{{"type", "text"}, {"text", *text}})
-	}
-	for _, image := range images {
-		content = append(content, rpcObject{{"type", "image"}, {"data", image.Data}, {"mimeType", image.MimeType}})
-	}
-	out := rpcObject{{"content", content}}
-	if details != nil {
-		out = append(out, rpcField{"details", details})
-	}
-	return out
-}
-
 func rpcUserContent(content ai.UserContent) (any, error) {
 	if text, ok := content.(ai.UserText); ok {
 		return string(text), nil

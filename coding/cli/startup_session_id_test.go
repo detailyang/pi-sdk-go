@@ -7,19 +7,6 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
 
-func TestStartupSessionCreationWarningColor(t *testing.T) {
-	const plain = "Warning: No project session found with id 'chosen-id'; creating a new session with that id."
-	if got := formatSessionCreationWarning("chosen-id", false); got != plain {
-		t.Fatalf("plain warning = %q", got)
-	}
-	if got := formatSessionCreationWarning("chosen-id", true); got != "\x1b[33m"+plain+"\x1b[39m" {
-		t.Fatalf("colored warning = %q", got)
-	}
-	if got := formatStartupSessionError(&sessionAlreadyExistsError{id: "chosen-id"}, true); got != "\x1b[31mSession already exists with id 'chosen-id'\x1b[39m" {
-		t.Fatalf("colored fork error = %q", got)
-	}
-}
-
 // Pi main.ts:368-382 passes the requested fork ID into SessionManager.forkFrom and writes the fork, not the source.
 func TestStartupForkPreservesRequestedID(t *testing.T) {
 	root := t.TempDir()

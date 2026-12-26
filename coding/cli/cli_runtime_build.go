@@ -4,7 +4,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -726,15 +725,6 @@ func (b *cliRuntimeBuilder) loadPromptResources(build *cliBuild, agentToolNames 
 	build.ContextFiles = projectCtxFiles
 	build.ResolvedPrompts = resolvedPrompts
 	return nil
-}
-
-// reportCLIStartupFailure reports a failed startup build in the form its failing step used.
-func reportCLIStartupFailure(err error) {
-	if failure, ok := errors.AsType[*cliStartupFailure](err); ok {
-		failure.report(failure.message)
-		return
-	}
-	printCLIError("%v", err)
 }
 
 // toolSelection is the tool state the CLI flags resolve to.

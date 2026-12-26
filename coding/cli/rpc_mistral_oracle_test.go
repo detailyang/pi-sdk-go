@@ -382,52 +382,11 @@ func runMistralRPC(ctx context.Context, bin, dir, baseURL string, pace *mistralP
 	return records, fmt.Errorf("no completed first assistant turn (scan: %w)\nstderr: %s", scanErr, stderr.String())
 }
 
-// TestRPCMistralMatchesPi is the D82 mistral-conversations row: the first assistant turn's RPC records equal Pi's for every fixture and
-// delivery shape, in every one of the runs. -mistral-conversations-runs raises the run count (the D82 evidence uses 200).
-func TestRPCMistralMatchesPi(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs the pig binary")
-	}
-	t.Parallel()
-	runs := 3
-	if value := os.Getenv("PIG_D82_RUNS"); value != "" {
-		parsed, err := strconv.Atoi(value)
-		if err != nil || parsed < 1 {
-			t.Fatalf("PIG_D82_RUNS=%q", value)
-		}
-		runs = parsed
-	}
-	bin := buildPigBinaryForSignalTest(t)
-	oracle := loadMistralOracle(t)
-	for _, c := range oracle.Cases {
-		t.Run(c.Fixture+"/"+c.Delivery, func(t *testing.T) { runMistralCase(t, bin, oracle, c, runs, mistralLead, mistralPieceGap) })
-	}
-}
-
 // mistralLead is the time probe.mjs leaves between the response headers and the first write of the body, and mistralPieceGap the time it leaves between two writes of a split or chunked delivery.
 const (
 	mistralLead     = 150 * time.Millisecond
 	mistralPieceGap = 25 * time.Millisecond
 )
-
-// TestRPCMistralDeliveryIsPacedByTheClientNotTheClock is what keeps TestRPCMistralMatchesPi independent of how fast the host schedules pig. With no time between the headers and the first piece or between
-// the pieces at all, the case a client that was not scheduled for a whole lead or gap is in, the first assistant turn's RPC records still equal Pi's recorded ones for every fixture of the pending, split and
-// chunked deliveries, because the server writes the first piece only after the client has written the message_start, and each later piece only after the client has delivered every event of the records the
-// earlier pieces completed.
-func TestRPCMistralDeliveryIsPacedByTheClientNotTheClock(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs the pig binary")
-	}
-	t.Parallel()
-	bin := buildPigBinaryForSignalTest(t)
-	oracle := loadMistralOracle(t)
-	for _, c := range oracle.Cases {
-		if c.Delivery != "pending" && c.Delivery != "split" && c.Delivery != "chunked" {
-			continue
-		}
-		t.Run(c.Fixture+"/"+c.Delivery, func(t *testing.T) { runMistralCase(t, bin, oracle, c, 3, 0, 0) })
-	}
-}
 
 // runMistralCase runs pig runs times against the delivery c records, the first piece written lead after the headers and the others gap apart, and requires every run's first assistant turn to equal Pi's recorded RPC records.
 func runMistralCase(t *testing.T, bin string, oracle mistralOracle, c mistralCase, runs int, lead, gap time.Duration) {

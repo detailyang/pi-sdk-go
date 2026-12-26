@@ -193,40 +193,6 @@ func footerProbes(t *testing.T, binary string) map[string]footerProbe {
 	return probes
 }
 
-// TestExtensionFooterSurvivesNarrowingResize proves every SDK's footer reaches
-// the differential renderer no wider than the pane after the pane narrows.
-func TestExtensionFooterSurvivesNarrowingResize(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	probes := footerProbes(t, binary)
-	for _, tc := range []footerProbeCase{
-		{language: "go", mode: "static", staleFooterUnpainted: true},
-		{language: "go", mode: "contextinfo"},
-		{language: "go", mode: "renderer"},
-		{language: "py", mode: "static", staleFooterUnpainted: true},
-		{language: "py", mode: "renderer"},
-		{language: "rs", mode: "static", staleFooterUnpainted: true},
-		{language: "rs", mode: "renderer"},
-	} {
-		tc.probe = probes[tc.language]
-		// Each case owns its pseudo-terminal and PiG process; run them together.
-		t.Run(tc.language+"/"+tc.mode, func(t *testing.T) { t.Parallel(); runFooterProbe(t, binary, tc) })
-	}
-}
-
-// TestExtensionStringWidgetIsWrappedByTheHost proves a string list widget wider
-// than the pane is laid out by the host as Pi's Text does, for every SDK, at the
-// starting width and after the pane narrows.
-func TestExtensionStringWidgetIsWrappedByTheHost(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	probes := footerProbes(t, binary)
-	for _, language := range []string{"go", "py", "rs"} {
-		t.Run(language, func(t *testing.T) {
-			t.Parallel()
-			runFooterProbe(t, binary, footerProbeCase{language: language, mode: "none", widget: true, probe: probes[language]})
-		})
-	}
-}
-
 func runFooterProbe(t *testing.T, binary string, tc footerProbeCase) {
 	t.Helper()
 	extension, pigHome := tc.probe.extension, tc.probe.pigHome

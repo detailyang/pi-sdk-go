@@ -42,8 +42,5 @@ func chalkStyle(open, closeSeq, text string) string {
 	return codingagent.ChalkApply(open, closeSeq, text)
 }
 
-func chalkRed(text string) string    { return chalkStyle("\x1b[31m", "\x1b[39m", text) }
-func chalkGreen(text string) string  { return chalkStyle("\x1b[32m", "\x1b[39m", text) }
 func chalkYellow(text string) string { return chalkStyle("\x1b[33m", "\x1b[39m", text) }
 func chalkDim(text string) string    { return chalkStyle("\x1b[2m", "\x1b[22m", text) }
-func chalkBold(text string) string   { return chalkStyle("\x1b[1m", "\x1b[22m", text) }

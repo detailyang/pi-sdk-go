@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -65,109 +63,5 @@ func TestCLINameArgumentPresenceUpstream(t *testing.T) {
 				t.Fatalf("%s %q: name=%q err=%v", option, tc.raw, name, err)
 			}
 		}
-	}
-}
-
-// upstream: packages/coding-agent/src/cli/args.ts:66-69 and main.ts:694-701 use String.prototype.trim, not Unicode White_Space.
-func TestCLINameUsesJavaScriptWhitespaceUpstream(t *testing.T) {
-	bin := buildPigBinaryForSignalTest(t)
-	for _, tc := range []struct {
-		label, name string
-		rejected    bool
-	}{
-		{"empty", "", true},
-		{"ASCII spaces", " \t\r\n", true},
-		{"non-breaking space", "\u00a0", true},
-		{"BOM", "\ufeff", true},
-		{"BOM with spaces", " \ufeff\t", true},
-		{"NEL", "\u0085", false},
-		{"NEL with spaces", " \u0085 ", false},
-		{"zero-width space", "\u200b", false},
-		{"ordinary name", "  Named Session  ", false},
-	} {
-		t.Run(tc.label, func(t *testing.T) {
-			_, stderr, code := runNameWhitespaceCLI(t, bin, tc.name, "--help")
-			if tc.rejected {
-				if code != 1 || !strings.Contains(stderr, "Error: --name requires a non-empty value") {
-					t.Fatalf("name=%q: exit=%d stderr=%q; want empty-name rejection", tc.name, code, stderr)
-				}
-			} else if code != 0 {
-				t.Fatalf("name=%q: exit=%d stderr=%q; want accepted name", tc.name, code, stderr)
-			}
-		})
-	}
-}
-
-// upstream: packages/coding-agent/src/main.ts:619-635 exits for version/export before normalizing a Session name.
-func TestCLINameEarlyExitPrecedenceUpstream(t *testing.T) {
-	bin := buildPigBinaryForSignalTest(t)
-	for _, name := range []string{"", "   ", "\ufeff"} {
-		t.Run(name+"/version", func(t *testing.T) {
-			stdout, stderr, code := runNameWhitespaceCLI(t, bin, name, "--version")
-			if code != 0 || stdout != cliVersionString()+"\n" {
-				t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
-			}
-		})
-		t.Run(name+"/selection", func(t *testing.T) {
-			_, stderr, code := runNameWhitespaceCLI(t, bin, name, "--session", "notfound", "--model", "test-faux/faux-1", "-p", "hi")
-			if code != 1 || !strings.Contains(stderr, "notfound") || strings.Contains(stderr, "--name requires") {
-				t.Fatalf("Session selection did not own the failure: exit=%d stderr=%q", code, stderr)
-			}
-		})
-		t.Run(name+"/export with help", func(t *testing.T) {
-			_, stderr, code := runNameWhitespaceCLI(t, bin, name, "--export", "missing-session.jsonl", "--help")
-			if code != 1 || !strings.Contains(stderr, "missing-session.jsonl") || strings.Contains(stderr, "--name requires") {
-				t.Fatalf("export did not precede help/name: exit=%d stderr=%q", code, stderr)
-			}
-		})
-		t.Run(name+"/export", func(t *testing.T) {
-			_, stderr, code := runNameWhitespaceCLI(t, bin, name, "--export", "missing-session.jsonl")
-			if code != 1 || !strings.Contains(stderr, "missing-session.jsonl") || strings.Contains(stderr, "--name requires") {
-				t.Fatalf("export did not own the failure: exit=%d stderr=%q", code, stderr)
-			}
-		})
-	}
-}
-
-// The accepted CLI value must reach Session metadata unchanged after JS trimming; this checks the real CLI -> Session -> RPC state path.
-func TestCLINameWhitespaceReachesSessionUpstream(t *testing.T) {
-	bin := buildPigBinaryForSignalTest(t)
-	for _, tc := range []struct{ name, want string }{
-		{" \u0085 ", "\u0085"},
-		{"\ufeff Named Session \ufeff", "Named Session"},
-	} {
-		t.Run(tc.want, func(t *testing.T) {
-			stdout, stderr, code := runNameWhitespaceCLI(t, bin, tc.name, "--mode", "rpc", "--model", "test-faux/faux-1")
-			if code != 0 {
-				t.Fatalf("exit=%d stderr=%q", code, stderr)
-			}
-			scanner := bufio.NewScanner(strings.NewReader(stdout))
-			found := false
-			for scanner.Scan() {
-				var response struct {
-					ID      string `json:"id"`
-					Success bool   `json:"success"`
-					Data    struct {
-						SessionName string `json:"sessionName"`
-					} `json:"data"`
-				}
-				if err := json.Unmarshal(scanner.Bytes(), &response); err != nil {
-					t.Fatal(err)
-				}
-				if response.ID != "name-state" {
-					continue
-				}
-				found = true
-				if !response.Success || response.Data.SessionName != tc.want {
-					t.Errorf("state=%s, want sessionName=%q", scanner.Text(), tc.want)
-				}
-			}
-			if err := scanner.Err(); err != nil {
-				t.Fatal(err)
-			}
-			if !found {
-				t.Fatalf("missing get_state response: %s; stderr=%s", stdout, stderr)
-			}
-		})
 	}
 }

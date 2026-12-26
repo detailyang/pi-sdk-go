@@ -6,8 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -109,18 +107,6 @@ func TestInstallPackageDoesNotProjectStaticComponents(t *testing.T) {
 	}
 }
 
-func TestRetiredResourceCommandIsRejectedBeforeInteractiveStartup(t *testing.T) {
-	_, stderr, code := captureStdoutStderr(t, func() int {
-		return runRetiredCommand([]string{"resource", "list"})
-	})
-	if code != 2 || !strings.Contains(stderr, "unknown command resource") || !strings.Contains(stderr, "pig config") {
-		t.Fatalf("retired resource command code=%d stderr=%q", code, stderr)
-	}
-	if code := runRetiredCommand([]string{"not-a-retired-command"}); code != -1 {
-		t.Fatalf("unrelated command dispatch = %d, want -1", code)
-	}
-}
-
 func TestListConfiguredPackagesPreservesBothSettingsScopesLikePi(t *testing.T) {
 	root := t.TempDir()
 	cwd, agentDir, packageRoot := filepath.Join(root, "work"), filepath.Join(root, "agent"), filepath.Join(root, "pkg")
@@ -165,110 +151,6 @@ func TestListConfiguredPackagesPreservesBothSettingsScopesLikePi(t *testing.T) {
 	}
 }
 
-func TestRunPackageCommandBareListMatchesUpstreamPackageList(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("PIG_HOME", home)
-	t.Setenv("PIG_CODING_AGENT_DIR", filepath.Join(home, "agent"))
-	stdout, stderr, code := captureStdoutStderr(t, func() int {
-		return runPackageCommand([]string{"list"})
-	})
-	if code != 0 || stderr != "" || stdout != "No packages installed.\n" {
-		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-}
-
-func TestParsePackageCommand(t *testing.T) {
-	opts, ok := parsePackageCommand([]string{"install", "npm:pi-web-access"})
-	if !ok {
-		t.Fatal("expected package command")
-	}
-	if opts.command != packageInstall || opts.source != "npm:pi-web-access" {
-		t.Fatalf("opts = %+v", opts)
-	}
-}
-
-// Pi package-manager-cli.ts:378-379 maps uninstall before parsing any flags.
-func TestParsePackageCommand_UninstallAlias(t *testing.T) {
-	for _, args := range [][]string{
-		{"uninstall", "npm:example"},
-		{"uninstall", "npm:example", "-l"},
-		{"uninstall", "-l", "npm:example"},
-		{"uninstall", "--help"},
-	} {
-		want, _ := parsePackageCommand(append([]string{"remove"}, args[1:]...))
-		got, ok := parsePackageCommand(args)
-		if !ok || !reflect.DeepEqual(got, want) {
-			t.Fatalf("parsePackageCommand(%v) = %+v, %v; want %+v", args, got, ok, want)
-		}
-	}
-}
-
-func TestParsePackageCommand_LocalFlag(t *testing.T) {
-	opts, ok := parsePackageCommand([]string{"install", "-l", "foo"})
-	if !ok {
-		t.Fatal("expected package command")
-	}
-	if !opts.local {
-		t.Fatal("expected local flag to be set")
-	}
-}
-
-func TestParsePackageCommand_ConfigNotHijacked(t *testing.T) {
-	if _, ok := parsePackageCommand([]string{"config"}); ok {
-		t.Fatal("config should not be parsed as a package command")
-	}
-}
-
-func TestParsePackageCommand_InvalidOption(t *testing.T) {
-	opts, ok := parsePackageCommand([]string{"list", "--local"})
-	if !ok {
-		t.Fatal("expected package command")
-	}
-	if opts.invalidOption != "--local" {
-		t.Fatalf("invalidOption = %q, want --local", opts.invalidOption)
-	}
-}
-
-func TestRunPackageCommand_HelpIncludesUpstreamExamples(t *testing.T) {
-	stdout, stderr, code := captureStdoutStderr(t, func() int {
-		return runPackageCommand([]string{"install", "--help"})
-	})
-	if code != 0 {
-		t.Fatalf("code = %d, want 0", code)
-	}
-	if stderr != "" {
-		t.Fatalf("stderr = %q, want empty", stderr)
-	}
-	for _, needle := range []string{
-		"Examples:",
-		"pig install npm:@foo/bar",
-		"pig install ssh://git@github.com/user/repo",
-		"pig install ./local/path",
-	} {
-		if !strings.Contains(stdout, needle) {
-			t.Fatalf("help missing %q:\n%s", needle, stdout)
-		}
-	}
-}
-
-func TestRunPackageCommand_InvalidOptionMatchesUpstreamHint(t *testing.T) {
-	stdout, stderr, code := captureStdoutStderr(t, func() int {
-		return runPackageCommand([]string{"list", "--local"})
-	})
-	if code != 1 {
-		t.Fatalf("code = %d, want 1", code)
-	}
-	if stdout != "" {
-		t.Fatalf("stdout = %q, want empty", stdout)
-	}
-	if !strings.Contains(stderr, `Unknown option --local for "list".`) {
-		t.Fatalf("stderr missing unknown-option line:\n%s", stderr)
-	}
-	if !strings.Contains(stderr, `Use "pig --help" or "pig list [--approve|--no-approve]".`) {
-		t.Fatalf("stderr missing usage hint:\n%s", stderr)
-	}
-}
-
 func TestSelfUpdateFallback_PointsAtStandaloneFallback(t *testing.T) {
 	t.Setenv("PIG_HOME", t.TempDir())
 	t.Setenv("PIG_UPDATE_URL", "")
@@ -278,20 +160,6 @@ func TestSelfUpdateFallback_PointsAtStandaloneFallback(t *testing.T) {
 	}
 	if !strings.Contains(got, "PIG_UPDATE_URL") || !strings.Contains(got, "pig update") {
 		t.Fatalf("instruction missing standalone-binary fallback:\n%s", got)
-	}
-}
-
-func TestIsSelfUpdateTarget(t *testing.T) {
-	for _, input := range []string{"self", "SELF", "pig"} {
-		if !isSelfUpdateTarget(input) {
-			t.Fatalf("isSelfUpdateTarget(%q) = false, want true", input)
-		}
-	}
-	// "pi" is upstream's app name, not pig's: not a pig self-update target.
-	for _, input := range []string{"", "pi", "npm:example", "example"} {
-		if isSelfUpdateTarget(input) {
-			t.Fatalf("isSelfUpdateTarget(%q) = true, want false", input)
-		}
 	}
 }
 
@@ -1209,125 +1077,6 @@ func TestNormalizePackageSourceForSettings_UsesScopeBase(t *testing.T) {
 		if got := packagemanager.NewPackageManager(packagemanager.PackageManagerOptions{CWD: cwd, SettingsManager: nil}).NormalizeSourceForSettings(tmp, raw); got != want {
 			t.Fatalf("unprefixed local source = %q, want %q", got, want)
 		}
-	}
-}
-
-// TestAC1UpdateRoutingMatchesPi proves the Pi 0.84 update routing contract
-// (R1/R2): bare/self/pig self-update; a positional non-self source updates one
-// package; --extensions updates packages only; --all updates packages then
-// self. `pi` is not accepted or advertised as a pig self target. Mirrors
-// upstream package-manager-cli.ts updateTarget resolution.
-func TestAC1UpdateRoutingMatchesPi(t *testing.T) {
-	// Self targets are "self" and the app name; "pi" is upstream's name, not pig's.
-	for _, target := range []string{"self", "SELF", "Pig", codingagent.AppName} {
-		if !isSelfUpdateTarget(target) {
-			t.Fatalf("isSelfUpdateTarget(%q) = false, want true", target)
-		}
-	}
-	for _, target := range []string{"", "pi", "PI", "npm:example", "some-package"} {
-		if isSelfUpdateTarget(target) {
-			t.Fatalf("isSelfUpdateTarget(%q) = true, want false (pi is not a pig self target)", target)
-		}
-	}
-
-	// Routing matrix: parsePackageCommand must classify each input shape so
-	// runUpdateCommand routes it correctly.
-	cases := []struct {
-		name           string
-		args           []string
-		wantSource     string
-		wantAll        bool
-		wantExtensions bool
-	}{
-		{"bare self-update", []string{"update"}, "", false, false},
-		{"explicit self", []string{"update", "self"}, "self", false, false},
-		{"explicit pig", []string{"update", codingagent.AppName}, codingagent.AppName, false, false},
-		{"positional package source", []string{"update", "npm:@foo/bar"}, "npm:@foo/bar", false, false},
-		{"extensions only", []string{"update", "--extensions"}, "", false, true},
-		{"all", []string{"update", "--all"}, "", true, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			opts, ok := parsePackageCommand(tc.args)
-			if !ok {
-				t.Fatalf("parsePackageCommand(%v) not recognized", tc.args)
-			}
-			if opts.command != packageUpdate {
-				t.Fatalf("command = %q, want update", opts.command)
-			}
-			if opts.source != tc.wantSource {
-				t.Fatalf("source = %q, want %q", opts.source, tc.wantSource)
-			}
-			if opts.allPackages != tc.wantAll {
-				t.Fatalf("allPackages = %v, want %v", opts.allPackages, tc.wantAll)
-			}
-			if opts.extensionsOnly != tc.wantExtensions {
-				t.Fatalf("extensionsOnly = %v, want %v", opts.extensionsOnly, tc.wantExtensions)
-			}
-		})
-	}
-
-	// Help advertises only valid targets: no `pi` self target, no stale URL.
-	stdout, _, _ := captureStdoutStderr(t, func() int {
-		printPackageCommandHelp(packageUpdate)
-		return 0
-	})
-	if regexp.MustCompile(`\bpi\b`).MatchString(stdout) {
-		t.Fatalf("update help advertises pi as a self target:\n%s", stdout)
-	}
-	if strings.Contains(stdout, "legacy-update-host") {
-		t.Fatalf("update help references stale URL:\n%s", stdout)
-	}
-	for _, want := range []string{"pig update", "--self", "--extensions", "--extension", "--all", "--force"} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("update help missing %q:\n%s", want, stdout)
-		}
-	}
-}
-
-func TestAC1UpdateRoutingRejectsConflicts(t *testing.T) {
-	cases := [][]string{
-		{"update", "--all", "npm:@foo/bar"},
-		{"update", "npm:@foo/bar", "--extensions"},
-		{"update", "npm:@foo/bar", "--self"},
-		{"update", "--extension", "npm:@foo/bar", "--extensions"},
-	}
-	for _, args := range cases {
-		opts, ok := parsePackageCommand(args)
-		if !ok {
-			t.Fatalf("parsePackageCommand(%v) not recognized", args)
-		}
-		if opts.conflict == "" {
-			t.Fatalf("parsePackageCommand(%v) accepted conflicting update target", args)
-		}
-	}
-}
-
-func TestAC1UpdateRoutingCombinedSelfAndExtensionsMeansAll(t *testing.T) {
-	for _, args := range [][]string{
-		{"update", "--self", "--extensions"},
-		{"update", "self", "--extensions"},
-		{"update", "pig", "--extensions"},
-	} {
-		opts, ok := parsePackageCommand(args)
-		if !ok || !opts.allPackages || opts.extensionsOnly || opts.source != "" {
-			t.Fatalf("parsePackageCommand(%v) = %#v, want all", args, opts)
-		}
-	}
-}
-
-func TestAC1UpdateExtensionAndForceFlags(t *testing.T) {
-	opts, ok := parsePackageCommand([]string{"update", "--extension", "npm:@foo/bar"})
-	if !ok || opts.source != "npm:@foo/bar" || opts.conflict != "" {
-		t.Fatalf("--extension parse = %#v", opts)
-	}
-	forced, ok := parsePackageCommand([]string{"update", "--self", "--force"})
-	if !ok || !forced.selfOnly || !forced.force || forced.conflict != "" {
-		t.Fatalf("--self --force parse = %#v", forced)
-	}
-	missing, ok := parsePackageCommand([]string{"update", "--extension"})
-	if !ok || missing.missingValue != "--extension" {
-		t.Fatalf("missing --extension value parse = %#v", missing)
 	}
 }
 

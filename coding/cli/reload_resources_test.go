@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -117,72 +115,6 @@ func TestResourceLoaderUpstreamHeadlessFileURLs(t *testing.T) {
 		if info.Source != "extension:file-url" {
 			t.Fatalf("file URL source info = %#v", info)
 		}
-	}
-}
-
-// The complete RPC startup path carries decoded resources_discover URLs through the Node host into get_commands, including when automatic discovery is disabled.
-func TestResourceLoaderUpstreamRPCFileURLs(t *testing.T) {
-	t.Parallel()
-	binary := buildPigBinaryForSignalTest(t)
-	for _, invalid := range []bool{false, true} {
-		t.Run(fmt.Sprint(invalid), func(t *testing.T) {
-			root := t.TempDir()
-			cwd, agentDir := filepath.Join(root, "project"), filepath.Join(root, "agent")
-			for _, dir := range []string{cwd, agentDir} {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			skillPath := filepath.Join(root, "extra skills", "file-url-skill", "SKILL.md")
-			promptPath := filepath.Join(root, "extra prompts", "extra.md")
-			writeResourceLoaderFixture(t, skillPath, "---\nname: file-url-skill\ndescription: File URL skill\n---\nExtra content")
-			writeResourceLoaderFixture(t, promptPath, "---\ndescription: Extra prompt\n---\nExtra prompt content")
-			input := fmt.Sprintf("pathToFileURL(%q).href", filepath.Dir(skillPath))
-			if invalid {
-				input = `"file:///%2Fbad"`
-			}
-			entry := filepath.Join(root, "file-url.ts")
-			writeResourceLoaderFixture(t, entry, fmt.Sprintf(`import {pathToFileURL} from "node:url";
-export default function(pi) {pi.on("resources_discover", () => ({skillPaths: [%s], promptPaths: [pathToFileURL(%q).href]}));}`, input, promptPath))
-			run := runPigStartup(t, binary, root, agentDir, cwd, "{\"id\":\"commands\",\"type\":\"get_commands\"}\n", "--mode", "rpc", "--no-session", "--no-skills", "--no-prompt-templates", "-e", entry)
-			if invalid {
-				if run.err == nil || !strings.Contains(run.stderr, invalidFileURLMessage()) || strings.Contains(run.stderr, "extension resource") || strings.Contains(run.stdout, `"id":"commands"`) {
-					t.Fatalf("invalid resource URL startup: err=%v stdout=%s stderr=%s", run.err, run.stdout, run.stderr)
-				}
-				return
-			}
-			if run.err != nil {
-				t.Fatalf("RPC startup: %v\n%s\n%s", run.err, run.stdout, run.stderr)
-			}
-			var response struct {
-				ID      string `json:"id"`
-				Success bool   `json:"success"`
-				Data    struct {
-					Commands []struct {
-						Name       string                   `json:"name"`
-						SourceInfo codingagent.PiSourceInfo `json:"sourceInfo"`
-					} `json:"commands"`
-				} `json:"data"`
-			}
-			if err := json.Unmarshal([]byte(strings.TrimSpace(run.stdout)), &response); err != nil || response.ID != "commands" || !response.Success {
-				t.Fatalf("RPC response=%s error=%v", run.stdout, err)
-			}
-			for name, path := range map[string]string{"skill:file-url-skill": skillPath, "extra": promptPath} {
-				matches := 0
-				for _, command := range response.Data.Commands {
-					if command.Name != name {
-						continue
-					}
-					matches++
-					if command.SourceInfo.Path != path || command.SourceInfo.Source != "extension:file-url" || command.SourceInfo.Scope != "temporary" {
-						t.Fatalf("command %s source info = %#v", name, command.SourceInfo)
-					}
-				}
-				if matches != 1 {
-					t.Fatalf("command %s matches=%d, want one for the single discovered file; output=%s", name, matches, run.stdout)
-				}
-			}
-		})
 	}
 }
 

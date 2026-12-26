@@ -3,18 +3,12 @@
 package cli
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
-	"syscall"
 	"testing"
-	"time"
 
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
-	"github.com/Pi-in-Go/PiG/internal/testenv"
 	"github.com/Pi-in-Go/PiG/internal/toolchain"
 )
 
@@ -328,88 +322,4 @@ func writeAbortProbe(t *testing.T, layout string) string {
 	}
 	t.Fatalf("unknown layout %q", layout)
 	return ""
-}
-
-// An extension's ctx.abort() from a handler the run awaits, in the TUI of the real binary, in every SDK: the call returns, the run's signal is aborted by the time
-// it returns (for the signal the handler held before the call, for ctx.signal read again, and for a second handler of the same event queued behind it, whose own
-// abort is a no-op), the turn ends aborted and the next prompt is answered. Pi aborts the run's AbortController before abort() returns and awaits nothing
-// (interactive-mode.ts:4840-4857 `void this.session.abort()`, agent-session.ts:2519-2530, agent.ts:350-352); the interactive host action waited for the run that
-// awaited the handler, so the call never returned and the session answered nothing more, and a version that only queued the abort replied before the run's
-// signal was aborted. Every SDK reaches the one host action through subprocess.UIBridge.handleAbort.
-func TestExtensionAbortFromAHandlerInInteractiveMode(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary and extensions")
-	}
-	binary := buildPigBinaryForSignalTest(t)
-	for _, layout := range []string{"node", "go isolated", "go packed", "python packed", "rust isolated", "rust packed", "lisp packed"} {
-		t.Run(layout, func(t *testing.T) {
-			extension := writeAbortProbe(t, layout)
-			home, cwd, sessionDir := t.TempDir(), t.TempDir(), t.TempDir()
-			testenv.DisableGoTelemetryForChild(t, home)
-			agentDir := filepath.Join(home, "pig")
-			if err := os.MkdirAll(agentDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(agentDir, "settings.json"), []byte(`{"quietStartup":true}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			logPath := filepath.Join(t.TempDir(), "abort.log")
-			env := []string{rustHome("CARGO_HOME", ".cargo"), rustHome("RUSTUP_HOME", ".rustup"), "HOME=" + home, "PIG_HOME=" + filepath.Join(home, ".pig"), "PIG_CODING_AGENT_DIR=" + agentDir, "PIG_TEST_FAUX=1", "PIG_TEST_FAUX_SCENARIO=parity-basic", "PIG_OFFLINE=1", "ABORT_PROBE_LOG=" + logPath, "TERM=xterm-256color"}
-			master, slave := openPTY(t, 40, 160)
-			ctx, cancel := context.WithTimeout(t.Context(), testbudget.Wait(t))
-			defer cancel()
-			cmd := exec.CommandContext(ctx, binary, "--no-extensions", "--model", "test-faux/faux-1", "--session-dir", sessionDir, "-e", extension, "--no-session", "--approve")
-			cmd.Dir, cmd.Env = cwd, append(os.Environ(), env...)
-			cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-			output := &ptyOutput{}
-			go func() {
-				buffer := make([]byte, 4096)
-				for {
-					n, err := master.Read(buffer)
-					if n > 0 {
-						_, _ = output.Write(buffer[:n])
-					}
-					if err != nil {
-						return
-					}
-				}
-			}()
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			_ = slave.Close()
-			done := make(chan struct{})
-			go func() { defer close(done); _ = cmd.Wait() }()
-			t.Cleanup(func() { cancel(); <-done; _ = master.Close() })
-			output.waitQuiet(0, []byte("faux-1"), 200*time.Millisecond, testbudget.Wait(t))
-			awaitLog := func(want ...string) {
-				t.Helper()
-				deadline := time.Now().Add(testbudget.Wait(t))
-				for {
-					data, _ := os.ReadFile(logPath)
-					if strings.TrimRight(string(data), "\n") == strings.Join(want, "\n") {
-						return
-					}
-					if time.Now().After(deadline) {
-						t.Fatalf("extension log:\n%s\nwant:\n%s\nscreen:\n%s", data, strings.Join(want, "\n"), output.since(0))
-					}
-					select {
-					case <-done:
-						t.Fatalf("pig exited early; log:\n%s\nscreen:\n%s", data, output.since(0))
-					case <-time.After(50 * time.Millisecond):
-					}
-				}
-			}
-			// The faux provider streams this answer in 24 parts. Go's test-faux checks its context before each part and ends the answer aborted (ai/test_faux.go, TUI_LIVE_STREAM); Pi's fixture has no signal check in this script (test/parity/testdata/test-faux-provider.ts ends it `stop` with all 24 parts) and honors the signal only in its held compaction summaries, which are not turns. The rows rely on the Go twin's check: they hold that ctx.abort() returns to the handler, that the turn ends aborted and that the next prompt runs. The aborted message's own text is the twin's and is not asserted.
-			if _, err := master.WriteString("TUI_LIVE_STREAM once\r"); err != nil {
-				t.Fatal(err)
-			}
-			awaitLog("abort:live", "returned:aborted:aborted", "second:aborted", "second again:aborted", "agent_end:aborted")
-			if _, err := master.WriteString("TUI_LIVE_STREAM again\r"); err != nil {
-				t.Fatal(err)
-			}
-			awaitLog("abort:live", "returned:aborted:aborted", "second:aborted", "second again:aborted", "agent_end:aborted", "agent_end:stop")
-		})
-	}
 }

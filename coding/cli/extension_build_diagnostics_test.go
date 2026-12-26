@@ -7,7 +7,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
-	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
 
 // Thirteen extensions that fail to build for one reason print one line naming
@@ -37,35 +36,5 @@ func TestExtensionLoadDiagnosticForOneBuildFailureIsOneLine(t *testing.T) {
 	want := `Failed to load extension "/pkg/a": Failed to load extension: go build: extension.go:6:43: too many arguments (details: /l.log)`
 	if len(diagnostics) != 1 || diagnostics[0].Message != want {
 		t.Fatalf("diagnostics = %v, want %q", diagnostics, want)
-	}
-}
-
-// Pi's main.ts prints the -ne hint after its startup errors when one of them is an extension load failure
-// (main.ts:912-914), and every extension that fails to load is one: `Failed to load extension "<path>": ...`. PiG folds
-// extensions that fail to build for one cause into one line (D20) that does not carry that text, so a start whose only
-// failures were such a group exited 1 without telling the user how to start without extensions.
-func TestReportExtensionLoadFailuresHintsAfterGroupedBuildFailure(t *testing.T) {
-	failure := &runtimecell.BuildFailure{Summary: "go build: assignment mismatch", Cause: "go build: assignment mismatch", Log: "/l.log"}
-	var errs []error
-	for _, name := range []string{"context-info", "context-info:2"} {
-		errs = append(errs, &subprocess.ExtensionLoadError{Name: name, Path: "/pkg/" + name, Err: fmt.Errorf("build packed cell k: %w", failure)})
-	}
-	diagnostics := extensionLoadDiagnostics(errs)
-	if len(diagnostics) != 1 || strings.Contains(diagnostics[0].Message, "Failed to load extension") {
-		t.Fatalf("diagnostics = %v, want one grouped line", diagnostics)
-	}
-	stderr := captureStderr(t, func() { reportExtensionLoadFailures(diagnostics) })
-	want := "Error: " + diagnostics[0].Message + "\n" + extensionLoadFailureHint + "\n"
-	if stderr != want {
-		t.Fatalf("stderr = %q, want %q", stderr, want)
-	}
-}
-
-// A failed virtual-model registration is an error but not a load failure: Pi prints no hint for it alone.
-func TestReportExtensionLoadFailuresOmitsHintWithoutLoadFailure(t *testing.T) {
-	diagnostics := []codingagent.AgentSessionRuntimeDiagnostic{{Type: "error", Message: `Extension "/pkg/a" error: 3 extensions failed to build`}}
-	stderr := captureStderr(t, func() { reportExtensionLoadFailures(diagnostics) })
-	if strings.Contains(stderr, extensionLoadFailureHint) {
-		t.Fatalf("stderr = %q, want no -ne hint", stderr)
 	}
 }

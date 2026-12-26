@@ -88,26 +88,6 @@ func mergedAllowances(sets ...map[string]hostCallbackAllowance) map[string]hostC
 	return merged
 }
 
-// Print and JSON mode bind the Session to their extensions as print-mode.ts rebindSession does (print-mode.ts:74-104 over agent-session.ts:3275-3408 _bindExtensionCore). The guard runs the real mode and inspects the bridge its binding left behind.
-func TestPrintModesBindEveryHostCallback(t *testing.T) {
-	for _, mode := range []string{"text", "json"} {
-		t.Run(mode, func(t *testing.T) {
-			host := printModeTestHost(t, ai.NewFauxProvider(ai.FauxConfig{}))
-			bridge := subprocess.NewUIBridge(func() {})
-			host.Bridge = bridge
-			// The build binds the child session factory in every mode before the mode binds its own (cli_runtime_build.go); TestExtensionChildSessionsAcrossModes drives that path through the binary.
-			BindChildSessions(bridge, host.Services)
-			result := runPrintModeForTest(t, host, printModeOptions{Mode: mode})
-			if result.err != nil {
-				t.Fatalf("print mode: %v\n%s", result.err, result.stderr)
-			}
-			checkHostCallbackBindings(t, mode, bridge, mergedAllowances(headlessFooterAllowances, deprecatedHostCallbackAllowances, map[string]hostCallbackAllowance{
-				"Shutdown": {upstream: "print-mode.ts:76-104 binds no shutdownHandler, so agent-session.ts:3365-3367 ctx.shutdown() does nothing"},
-			}))
-		})
-	}
-}
-
 // RPC mode binds the Session to its extensions as rpc-mode.ts rebindSession does (rpc-mode.ts:317-351 over agent-session.ts:3275-3408). The guard runs the binding RPC mode's bind uses.
 func TestRPCModeBindsEveryHostCallback(t *testing.T) {
 	services, err := coding.CreateAgentSessionServices(coding.CreateAgentSessionServicesOptions{CWD: t.TempDir(), AgentDir: t.TempDir()})

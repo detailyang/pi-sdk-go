@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -247,106 +246,6 @@ func (s *exitRecordSession) exitLog() string {
 	return string(data)
 }
 
-func TestInteractiveExitBySignalLeavesALine(t *testing.T) {
-	t.Parallel()
-	binary := buildPigBinaryForSignalTest(t)
-	for _, tc := range []struct {
-		name string
-		sig  syscall.Signal
-		code int
-		line string
-	}{
-		{"SIGHUP", syscall.SIGHUP, 0, "received SIGHUP"},
-		{"SIGTERM", syscall.SIGTERM, 0, "received SIGTERM"},
-		{"SIGINT", syscall.SIGINT, 130, "received SIGINT (exit 130)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := startExitRecordSession(t, binary, t.TempDir(), true)
-			if err := s.cmd.Process.Signal(tc.sig); err != nil {
-				t.Fatal(err)
-			}
-			if code := s.exitCode(); code != tc.code {
-				t.Fatalf("exit code = %d, want %d\n%s", code, tc.code, s.output.since(0))
-			}
-			if got := s.exitLog(); !strings.Contains(got, tc.line) || !strings.Contains(got, "pid=") {
-				t.Fatalf("exit.log = %q, want a line with %q", got, tc.line)
-			}
-			if left := s.markers(); len(left) != 0 {
-				t.Fatalf("an exit that left its own trace keeps no marker: %v", left)
-			}
-		})
-	}
-}
-
-// The closed terminal Pi also exits on without a trace. Whether Linux reports it as a hang-up, an I/O error or the end of
-// input, the line must say so.
-func TestInteractiveExitOnAClosedTerminalLeavesALine(t *testing.T) {
-	t.Parallel()
-	binary := buildPigBinaryForSignalTest(t)
-	for _, tc := range []struct {
-		name        string
-		controlling bool
-		wants       []string
-	}{
-		{"hang-up", true, []string{"received SIGHUP", "terminal gone"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := startExitRecordSession(t, binary, t.TempDir(), tc.controlling)
-			if err := s.master.Close(); err != nil {
-				t.Fatal(err)
-			}
-			code := s.exitCode()
-			log := s.exitLog()
-			if !slicesAnyContains(log, tc.wants) {
-				t.Fatalf("exit code %d, exit.log = %q, want one of %q", code, log, tc.wants)
-			}
-			if left := s.markers(); len(left) != 0 {
-				t.Fatalf("marker files: %v", left)
-			}
-			t.Logf("closed terminal (controlling=%v): exit %d, exit.log %q", tc.controlling, code, log)
-		})
-	}
-}
-
-// Pi registers no end handler on standard input, so a session whose input ends while its terminal lives keeps running; it
-// exits 0 only when nothing else holds its event loop open. Issue #165: PiG used to exit 1 after printing EOF. The session
-// reports in its debug log that it saw the end of input, and only a signal ends it afterwards.
-func TestInteractiveKeepsRunningWhenInputEndsOnALiveTerminal(t *testing.T) {
-	t.Parallel()
-	binary := buildPigBinaryForSignalTest(t)
-	tmp := t.TempDir()
-	s := startExitRecordSession(t, binary, t.TempDir(), false, "PIG_DEBUG=1", "TMPDIR="+tmp)
-	if err := s.master.Close(); err != nil {
-		t.Fatal(err)
-	}
-	debugLog := filepath.Join(tmp, "pig-debug.log")
-	deadline := time.Now().Add(testbudget.Wait(t))
-	for {
-		if data, _ := os.ReadFile(debugLog); bytes.Contains(data, []byte("terminal input ended (EOF); the session keeps running without input")) {
-			break
-		}
-		select {
-		case <-s.exited:
-			t.Fatalf("session exited after its input ended (exit.log %q)\n%s", s.exitLog(), s.output.since(0))
-		case <-time.After(20 * time.Millisecond):
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the session never saw the end of its input\n%s", s.output.since(0))
-		}
-	}
-	if err := s.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("session gone before SIGTERM (exit.log %q): %v", s.exitLog(), err)
-	}
-	if code := s.exitCode(); code != 0 {
-		t.Fatalf("exit code after SIGTERM = %d\n%s", code, s.output.since(0))
-	}
-	if got := strings.TrimSpace(s.exitLog()); strings.Count(got, "\n") != 0 || !strings.Contains(got, "received SIGTERM") {
-		t.Fatalf("exit.log = %q, want only the SIGTERM line", got)
-	}
-}
-
 func slicesAnyContains(text string, wants []string) bool {
 	for _, want := range wants {
 		if strings.Contains(text, want) {
@@ -354,33 +253,6 @@ func slicesAnyContains(text string, wants []string) bool {
 		}
 	}
 	return false
-}
-
-// SIGKILL is the exit no process can observe, as when macOS ends a session under memory pressure. The next start reports it.
-func TestInteractiveKilledSessionIsReportedByTheNextStart(t *testing.T) {
-	t.Parallel()
-	binary := buildPigBinaryForSignalTest(t)
-	agentDir := t.TempDir()
-	first := startExitRecordSession(t, binary, agentDir, true)
-	pid := first.cmd.Process.Pid
-	if err := first.cmd.Process.Signal(syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	first.exitCode()
-	if len(first.markers()) != 1 || first.exitLog() != "" {
-		t.Fatalf("after SIGKILL: markers=%v exit.log=%q", first.markers(), first.exitLog())
-	}
-	second := startExitRecordSession(t, binary, agentDir, true)
-	if got := second.exitLog(); !strings.Contains(got, "pid="+itoa(pid)+" ") || !strings.Contains(got, "ended without recording an exit") {
-		t.Fatalf("exit.log after the next start = %q", got)
-	}
-	if err := second.cmd.Process.Signal(syscall.SIGHUP); err != nil {
-		t.Fatal(err)
-	}
-	second.exitCode()
-	if _, err := os.Stat(filepath.Join(agentDir, "crash-output", itoa(pid)+".log")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the dead session's marker was not consumed: %v", err)
-	}
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

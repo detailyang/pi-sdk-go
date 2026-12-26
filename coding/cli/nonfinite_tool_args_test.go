@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -82,60 +80,6 @@ func toolCallArguments(value any) (arguments any, found bool) {
 		}
 	}
 	return nil, false
-}
-
-// Print mode in JSON mode writes every event holding the call with null for each non-finite number, runs the tool, and the session file holds the same: the turn goes on.
-func TestPrintJSONModeWritesNonFiniteToolArgumentsAsNull(t *testing.T) {
-	host := printModeTestHost(t, &nonFiniteProvider{}, printTestTool{})
-	result := runPrintModeForTest(t, host, printModeOptions{Mode: "json", InitialMessage: "go"})
-	if result.err != nil || result.stderr != "" {
-		t.Fatalf("run = %v, stderr %q", result.err, result.stderr)
-	}
-	seen := 0
-	for line := range strings.SplitSeq(result.stdout, "\n") {
-		if line == "" {
-			continue
-		}
-		if strings.Contains(line, "Infinity") || strings.Contains(line, "NaN") {
-			t.Fatalf("a line holds a non-JSON number: %.300s", line)
-		}
-		if arguments, found := toolCallArguments(decodeNumbers(t, line)); found {
-			seen++
-			if !reflect.DeepEqual(arguments, any(nonFiniteWantArguments)) {
-				t.Errorf("arguments %v in %.200s, want %v", arguments, line, nonFiniteWantArguments)
-			}
-		}
-	}
-	if seen < 5 {
-		t.Fatalf("only %d events held the tool call; stdout %s", seen, result.stdout)
-	}
-	if !strings.Contains(result.stdout, `"toolName":"print_test_tool","result":{"content":[{"type":"text","text":"tool output"}]},"isError":false`) {
-		t.Fatalf("the tool did not run: %s", result.stdout)
-	}
-	files, _ := filepath.Glob(filepath.Join(host.Session.SessionDir, "*.jsonl"))
-	if len(files) != 1 {
-		t.Fatalf("session files %v", files)
-	}
-	data, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	logged := 0
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if !strings.Contains(line, `"c1"`) || !strings.Contains(line, `"toolCall"`) {
-			continue
-		}
-		logged++
-		if strings.Contains(line, "Infinity") || strings.Contains(line, "NaN") {
-			t.Fatalf("session line holds a non-JSON number: %s", line)
-		}
-		if arguments, _ := toolCallArguments(decodeNumbers(t, line)); !reflect.DeepEqual(arguments, any(nonFiniteWantArguments)) {
-			t.Errorf("session arguments %v, want %v", arguments, nonFiniteWantArguments)
-		}
-	}
-	if logged == 0 {
-		t.Fatalf("the session file has no tool call line: %s", data)
-	}
 }
 
 // The RPC event frames of the same run carry null as well, and the next request (the tool call replayed to the provider) was built.

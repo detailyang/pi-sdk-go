@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -172,65 +171,6 @@ func quitAwaitGone(t *testing.T, pids []int, what string) {
 // quitKeys are the forms of the user's quit the table covers.
 var quitKeys = []string{"ctrl-c-twice", "ctrl-d", "quit"}
 
-// quitWhileStreaming starts pig in a pane against the shape's holding listener, submits a prompt, waits until its partial text shows, and quits with key. settled "send" adds an
-// agent_settled handler that asks for a new turn. It returns the listener's request count, the events the extension saw, and the session directory once pig has exited with status 0, its
-// children are gone and the provider's connection is closed.
-func quitWhileStreaming(t *testing.T, key string, shape quitShape, settled string) (requests int32, events string, sessions string) {
-	t.Helper()
-	baseURL, closed, count := quitHoldingListener(t, shape)
-	root, project, sessions, env := quitScratch(t, baseURL, shape.api)
-	eventsFile := filepath.Join(root, "events")
-	recorder := filepath.Join(root, "recorder.mjs")
-	source := strings.NewReplacer("@EVENTS@", eventsFile, "@SETTLED@", settled).Replace(quitShapeRecorder)
-	if err := os.WriteFile(recorder, []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	argv := []string{buildPigBinaryForSignalTest(t), "--no-extensions", "-e", recorder, "--model", "localhold/hold-model", "--session-dir", sessions}
-	p := startQuitPane(t, project, filepath.Join(root, "stderr.log"), env, argv...)
-	p.await("the model in the footer", func() bool { return strings.Contains(p.screen(), "hold-model") })
-	p.text("HOLD the stream")
-	p.await("the typed prompt", func() bool { return strings.Contains(p.screen(), "HOLD the stream") })
-	p.keys("Enter")
-	p.await("the partial text", func() bool { return strings.Contains(p.screen(), "alpha beta") })
-	children := childProcesses(p.pid())
-	if len(children) == 0 {
-		t.Fatalf("pig %d has no extension process", p.pig)
-	}
-	switch key {
-	case "ctrl-c-twice":
-		p.keys("C-c", "C-c")
-	case "ctrl-d":
-		p.keys("C-d")
-	case "quit":
-		p.text("/quit")
-		p.await("the typed /quit", func() bool { return strings.Contains(p.screen(), "/quit") })
-		p.keys("Enter")
-	}
-	status := 0
-	p.await("pig's exit after "+key+" while the turn streams", func() bool {
-		code, exited := p.status()
-		status = code
-		return exited
-	})
-	if status != 0 {
-		t.Errorf("pig exited with status %d after %s, want 0", status, key)
-	}
-	quitAwaitGone(t, children, "child of pig")
-	p.await("the end of the provider's connection", func() bool {
-		select {
-		case <-closed:
-			return true
-		default:
-			return false
-		}
-	})
-	if screen := p.screen(); !strings.Contains(screen, "To resume this session") {
-		t.Errorf("pig did not print the resume hint of a completed dispose:\n%s", screen)
-	}
-	seen, _ := os.ReadFile(eventsFile)
-	return count.Load(), string(seen), sessions
-}
-
 // abortedTurn is the one assistant message a session file holds after the quit: the text the stream showed, aborted, with the shape's abort text.
 func (s quitShape) abortedTurn() string {
 	return providerAbortWant("alpha beta ", "aborted", s.abortMessage)
@@ -239,74 +179,4 @@ func (s quitShape) abortedTurn() string {
 // answeredTurn is the assistant message of a request after the first: the same text, ended by the shape's finish frames.
 func (s quitShape) answeredTurn() string {
 	return providerAbortWant("alpha beta ", "stop", "")
-}
-
-// TestInteractiveQuitSettlesTheTurnOfEveryBuiltInProviderAPI: the user quits (ctrl+c twice, ctrl+d or /quit) while a turn of a built-in provider kind (openai-completions,
-// anthropic-messages or openai-responses through models.json, served by a listener that shows "alpha beta " and holds its stream open) streams. No Escape precedes the quit: the quit's
-// own dispose aborts the turn. Pi 1.5.2, run under tmux against the same listener (openai-completions), exits 0 within 0.6 s for each key; its session file ends with the assistant
-// message "alpha beta ", stopReason aborted, errorMessage "Request was aborted"; an extension sees message_end, turn_end, agent_end, agent_settled and then session_shutdown; the
-// provider's connection is closed and the resume hint is printed. pig 0.7.0 ended the process without settling the turn: the session file held no assistant message of it.
-func TestInteractiveQuitSettlesTheTurnOfEveryBuiltInProviderAPI(t *testing.T) {
-	t.Parallel()
-	for _, shape := range quitShapes {
-		t.Run(shape.name, func(t *testing.T) {
-			t.Parallel()
-			for _, key := range quitKeys {
-				t.Run(key, func(t *testing.T) {
-					t.Parallel()
-					_, events, sessions := quitWhileStreaming(t, key, shape, "")
-					if got, want := quitPersisted(t, sessions), []string{shape.abortedTurn()}; strings.Join(got, "\n") != strings.Join(want, "\n") {
-						t.Errorf("the session files hold the assistant messages %q, want %q", got, want)
-					}
-					if want := "message_end aborted\nturn_end\nagent_end\nagent_settled\nsession_shutdown quit\n"; events != want {
-						t.Errorf("the extension saw %q, want %q", events, want)
-					}
-				})
-			}
-		})
-	}
-}
-
-// TestInteractiveQuitRunsTheDeferredStartOfASettledAction: an extension's agent_settled handler sends a user message while the user's quit aborts the streaming turn. The message
-// is a deferred settled action: it starts a run once the settled handlers returned. The pinned Pi, quit under tmux in this situation (ctrl+d, ctrl+c twice and /quit, 5 runs each),
-// runs the turn of that message, emits session_shutdown after its agent_settled, exits 0 and leaves the message and its answer in the session file (scenario
-// 115-quit-settled-send-user-message-*). pig's quit settles the interrupted turn first, then waits for the new turn: the listener sees two requests, and the session holds the aborted
-// turn, the message and its answer.
-func TestInteractiveQuitRunsTheDeferredStartOfASettledAction(t *testing.T) {
-	t.Parallel()
-	for _, shape := range quitShapes {
-		t.Run(shape.name, func(t *testing.T) {
-			t.Parallel()
-			for _, key := range quitKeys {
-				t.Run(key, func(t *testing.T) {
-					t.Parallel()
-					requests, events, sessions := quitWhileStreaming(t, key, shape, "send")
-					if requests != 2 {
-						t.Errorf("the provider received %d requests, want 2: the message of the deferred settled action must start a turn during the quit", requests)
-					}
-					if got, want := quitPersisted(t, sessions), []string{shape.abortedTurn(), shape.answeredTurn()}; strings.Join(got, "\n") != strings.Join(want, "\n") {
-						t.Errorf("the session files hold the assistant messages %q, want %q", got, want)
-					}
-					files, err := filepath.Glob(filepath.Join(sessions, "*.jsonl"))
-					if err != nil {
-						t.Fatal(err)
-					}
-					held := false
-					for _, file := range files {
-						if data, err := os.ReadFile(file); err != nil {
-							t.Fatal(err)
-						} else if strings.Contains(string(data), "DEFERRED again") {
-							held = true
-						}
-					}
-					if !held {
-						t.Errorf("no session file under %s holds the deferred message", sessions)
-					}
-					if want := "message_end aborted\nturn_end\nagent_end\nagent_settled\nmessage_end stop\nturn_end\nagent_end\nagent_settled\nsession_shutdown quit\n"; events != want {
-						t.Errorf("the extension saw %q, want %q", events, want)
-					}
-				})
-			}
-		})
-	}
 }

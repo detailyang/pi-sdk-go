@@ -3,11 +3,9 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -15,39 +13,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding"
-	"github.com/Pi-in-Go/PiG/coding/extension"
 )
-
-// BenchmarkPrintPipelineDeltas is coding's BenchmarkPrintPipelineDeltas through the real output modes: the faux provider streams one write tool call whose arguments arrive in 16-byte deltas, the write tool runs, and a second response ends the run. It reports ns/delta (wall), cpu-ns/delta (process CPU from getrusage), B/delta and allocs/delta over the whole run.
-//
-//	print/text, print/json  startPrintMode in process (the run's startup and session file are part of the run, a constant the 10k figures dilute)
-//	print/json+extension    JSON mode with one in-process extension subscribed to message_update
-//	rpc                     RPC mode's event forwarding (rpcHost.forward: rpcAgentEvent, the JSON line writer, the stdout backpressure listener) on a Session, without the command loop
-func BenchmarkPrintPipelineDeltas(b *testing.B) {
-	modes := []struct {
-		name string
-		run  func(b *testing.B, deltas int, meter *pipelineMeter)
-	}{
-		{"print/text", func(b *testing.B, deltas int, meter *pipelineMeter) { runPrintPipeline(b, "text", 0, deltas, meter) }},
-		{"print/json", func(b *testing.B, deltas int, meter *pipelineMeter) { runPrintPipeline(b, "json", 0, deltas, meter) }},
-		{"print/json+extension", func(b *testing.B, deltas int, meter *pipelineMeter) { runPrintPipeline(b, "json", 1, deltas, meter) }},
-		{"rpc", runRPCPipeline},
-	}
-	for _, mode := range modes {
-		for _, deltas := range []int{1_000, 10_000} {
-			b.Run(mode.name+"/deltas="+strconv.Itoa(deltas), func(b *testing.B) {
-				meter := pipelineMeter{deltas: deltas}
-				b.ReportAllocs()
-				for b.Loop() {
-					b.StopTimer()
-					mode.run(b, deltas, &meter)
-					b.StartTimer()
-				}
-				meter.report(b)
-			})
-		}
-	}
-}
 
 // pipelineFaux returns a faux provider that streams 16-byte deltas (TokenSize 4) with the two responses of one run queued: the write tool call of deltas deltas, then the closing text.
 func pipelineFaux(deltas int) *ai.FauxProviderHandle {
@@ -70,33 +36,6 @@ func pipelineServices(b *testing.B) *coding.AgentSessionServices {
 	}
 	b.Cleanup(services.Close)
 	return services
-}
-
-func runPrintPipeline(b *testing.B, mode string, listeners, deltas int, meter *pipelineMeter) {
-	services := pipelineServices(b)
-	faux := pipelineFaux(deltas)
-	configureFauxAuth(b, services, faux.ID())
-	host := printModeRuntime{Services: services, Session: coding.SessionStartOptions{Model: faux.GetModel(), ResourceLoader: coding.NoResources, SessionDir: b.TempDir()}}
-	if listeners > 0 {
-		handlers := make([]extension.HandlerFn, listeners)
-		for i := range handlers {
-			handlers[i] = func(...any) (any, error) { return nil, nil }
-		}
-		host.Extensions = []extension.Extension{{Path: "/pipeline", Handlers: map[string][]extension.HandlerFn{"message_update": handlers}}}
-	}
-	var stderr bytes.Buffer
-	runtime.GC()
-	meter.begin(b)
-	b.StartTimer()
-	err := startPrintModeErr(context.Background(), host, printModeOptions{Mode: mode, InitialMessage: "write the file", stdout: io.Discard, stderr: &stderr})
-	b.StopTimer()
-	meter.end(b)
-	if err != nil || stderr.Len() != 0 {
-		b.Fatalf("print mode %s: %v, stderr %q", mode, err, stderr.String())
-	}
-	if calls := faux.CallCount(); calls != 2 {
-		b.Fatalf("provider calls = %d, want the tool call and the closing text", calls)
-	}
 }
 
 func runRPCPipeline(b *testing.B, deltas int, meter *pipelineMeter) {

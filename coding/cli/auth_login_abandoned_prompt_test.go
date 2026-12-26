@@ -6,8 +6,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"testing"
-	"testing/synctest"
 
 	"github.com/Pi-in-Go/PiG/ai"
 )
@@ -65,40 +63,4 @@ func abandoningLogin(ctx context.Context, _ string, _ ai.AuthType, interaction a
 	case <-ctx.Done():
 		return ai.Credential{}, context.Cause(ctx)
 	}
-}
-
-// A login that ends while its secret prompt is up must not go on, print or end the command before that prompt has given the terminal back. The prompt runs on a
-// goroutine that the runtime abandons when ctx ends, and its restore runs on that goroutine: under load the command exited first and left the terminal raw
-// (TestLoginCommandsEndOnASignal, API key prompt, Ctrl+C: 3 of 200 under 48 busy loops, 326 of 400 with GOMAXPROCS=1 for pig). In Pi the restore runs in the abort listener,
-// before the abort reaches anything else, so the newline of the prompt comes before "Login cancelled.".
-func TestAuthLoginWaitsForAnAbandonedSecretPromptToGiveTheTerminalBack(t *testing.T) {
-	runtime, _ := authTestRuntime(t, nil, authTestProvider(apiKeyOnly(), authLoginTestProviderID))
-	override := loginRuntimeOverride{AuthLoginRuntime: runtime, login: abandoningLogin}
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		terminal := newAbandonedSecretTerminal()
-		release := sync.OnceFunc(func() { close(terminal.release) })
-		defer release()
-		done := make(chan int, 1)
-		go func() {
-			done <- runAuthLoginForTest(ctx, []string{authLoginTestProviderID, "--api-key"}, override, terminal, nonexistentAgentDir)
-		}()
-		<-terminal.prompting
-		cancel()
-		// Every goroutine of the bubble now waits: the prompt for its turn to restore, the command for the prompt.
-		synctest.Wait()
-		select {
-		case code := <-done:
-			t.Fatalf("the login ended with code %d while its secret prompt still held the terminal raw; terminal events %q", code, terminal.recorded())
-		default:
-		}
-		release()
-		if code := <-done; code != 1 {
-			t.Fatalf("code %d, want 1", code)
-		}
-		if got, want := terminal.recorded(), []string{"restore", "\n", "Login cancelled."}; !slices.Equal(got, want) {
-			t.Fatalf("terminal events %q, want %q", got, want)
-		}
-	})
 }

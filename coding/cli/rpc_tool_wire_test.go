@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -174,45 +173,6 @@ func TestRPCToolExecutionEndWritesResultIsErrorUsageAndTerminateInPiOrder(t *tes
 				t.Fatalf("wire = %s\nwant   %s", wire, tc.want)
 			}
 		})
-	}
-}
-
-// The real `pig --mode rpc` binary against the test-faux twin of the Pi 0.99.1 probe: a bash call that exits 3 returns an error result, so
-// tool_execution_end.result carries isError (bash.ts:403-409, agent-loop.ts:912-919); a read of a missing file throws, so its result is
-// createErrorToolResult without isError (read.ts, agent-loop.ts:906-910). Both events carry the call's flag.
-func TestRPCProcessToolExecutionEndKeepsReturnedIsErrorApartFromThrown(t *testing.T) {
-	home := t.TempDir()
-	p := startRPCProcessAt(t, t.TempDir(), []string{"HOME=" + home, "PIG_HOME=" + home, "PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent"), "PIG_TEST_FAUX=1"}, "--no-session", "--provider", "test-faux", "--model", "faux-1")
-	for _, tc := range []struct {
-		prompt, tool  string
-		resultIsError bool
-	}{
-		{"Run: bash failing exit", "bash", true},
-		{"Run: read parity-read-target.txt", "read", false},
-	} {
-		p.send(`{"id":"p","type":"prompt","message":"` + tc.prompt + `"}`)
-		var end rpcRecord
-		p.await(tc.tool+" tool_execution_end", func(record rpcRecord) bool {
-			if record["type"] == "tool_execution_end" {
-				end = record
-			}
-			return record["type"] == "agent_settled"
-		})
-		if end == nil || end["toolName"] != tc.tool || end["isError"] != true {
-			t.Fatalf("%s: tool_execution_end = %#v, want the call's isError true", tc.tool, end)
-		}
-		result, _ := end["result"].(map[string]any)
-		if got, present := result["isError"]; present != tc.resultIsError || (present && got != true) {
-			t.Fatalf("%s: result = %#v, want isError present=%v", tc.tool, result, tc.resultIsError)
-		}
-		if tc.resultIsError {
-			structured, _ := result["structuredContent"].(map[string]any)
-			if structured["exit_code"] != float64(3) || structured["output"] != "out\n" {
-				t.Fatalf("%s: structuredContent = %#v", tc.tool, structured)
-			}
-		} else if result["details"] == nil {
-			t.Fatalf("%s: a thrown result keeps its empty details: %#v", tc.tool, result)
-		}
 	}
 }
 

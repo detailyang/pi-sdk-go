@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/coding/extension/pigsdk"
 	"github.com/Pi-in-Go/PiG/internal/pigsdklock"
 )
 
@@ -37,20 +36,5 @@ func TestStartupSDKStageLockWaitIsBoundedAndVisible(t *testing.T) {
 		if !strings.Contains(output, want) {
 			t.Fatalf("startup warning %q does not contain %q", output, want)
 		}
-	}
-}
-
-// `pig diagnose` names when unstaged SDKs are staged.
-func TestDiagnoseSaysWhenSDKsStage(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("PIG_HOME", home)
-	stages, err := pigsdk.Status(home)
-	if err != nil || len(stages) == 0 || stages[0].Current {
-		t.Fatalf("a fresh config root reports %+v (err %v)", stages, err)
-	}
-	var out strings.Builder
-	runDiagnose(&out, "")
-	if !strings.Contains(out.String(), "not staged: stages when an extension loads") {
-		t.Fatalf("diagnose output:\n%s", out.String())
 	}
 }

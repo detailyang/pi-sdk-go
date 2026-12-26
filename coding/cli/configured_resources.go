@@ -17,27 +17,6 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/resolvepath"
 )
 
-func collectStartupThemePaths(cwd, agentDir string, sm *codingagent.SettingsManager) []string {
-	global := sm.GetGlobalSettings()
-	paths := collectTopLevelResourcePaths(filepath.Join(agentDir, "themes"), global.Themes, "themes")
-	for _, pkg := range global.Packages {
-		root := packagemanager.InstalledPathForConfiguredSource(cwd, sm.AgentDir(), sm, pkg.Source, false)
-		if packagemanager.ConfiguredPackageNeedsInstall(packagemanager.ConfiguredPackage{Source: pkg, InstalledPath: root}) {
-			continue
-		}
-		items, err := packagemanager.CollectPackageResourceItems(root, packagemanager.ConfiguredPackage{Source: pkg, Scope: "user", InstalledPath: root}, false)
-		if err != nil {
-			continue
-		}
-		for _, item := range items {
-			if item.ResourceType == "themes" && item.Enabled {
-				paths = append(paths, item.Path)
-			}
-		}
-	}
-	return dedupStrings(paths)
-}
-
 func collectPromptPaths(cwd, agentDir string, sm *codingagent.SettingsManager, flags Args, projectTrusted bool, resolvers ...extsource.ResolveFunc) []string {
 	// Pi keeps the first same-name prompt after ordering -e Package prompts
 	// (cliEnabledPrompts, kept under --no-prompt-templates), project, user,
@@ -87,12 +66,6 @@ func collectThemePaths(cwd, agentDir string, sm *codingagent.SettingsManager, fl
 // Ports packages/coding-agent/src/core/package-manager.ts (getHomeDir, resolvePath and applyPatterns over configured package resources).
 // packageManagerHomeDir is Pi's getHomeDir (package-manager.ts), which throws where no home directory can be found.
 func packageManagerHomeDir() (string, error) { return codingagent.PackageManagerHomeDir() }
-
-// collectSkillInputs appends --skill paths after resolved project, user, and Package skills, as DefaultResourceLoader.reload does. --no-skills keeps the explicit paths alone.
-// Ports packages/coding-agent/src/core/resource-loader.ts
-func collectSkillInputs(cwd, agentDir string, sm *codingagent.SettingsManager, flags Args, ambientScopes *[]string, resolvers ...extsource.ResolveFunc) []string {
-	return collectSkillInputsIn(codingagent.NewAgentsSkillScan(cwd), cwd, agentDir, sm, flags, ambientScopes, resolvers...)
-}
 
 // collectSkillInputsIn is collectSkillInputs with the ancestor .agents/skills directories of scan, which must be of cwd: one
 // resolve's skill inputs and source infos share one walk, as Pi's resolve() walks them once.
@@ -545,25 +518,6 @@ func extensionConflictDiagnostics(conflicts []codingagent.ExtensionConflict) []c
 		diagnostics = append(diagnostics, codingagent.AgentSessionRuntimeDiagnostic{Type: "error", Message: fmt.Sprintf(`Failed to load extension "%s": %s`, conflict.Path, conflict.Message)})
 	}
 	return diagnostics
-}
-
-// reportExtensionLoadFailures mirrors upstream main.ts on extension startup
-// errors: it reports the startup diagnostics, then the -ne hint in yellow when
-// one of them is a load failure (main.ts:912-914). A failed virtual-model
-// registration alone reports no hint.
-func reportExtensionLoadFailures(diagnostics []codingagent.AgentSessionRuntimeDiagnostic) {
-	codingagent.WriteDiagnosticsToStderr(codingagent.DeduplicateDiagnostics(diagnostics))
-	if !slices.ContainsFunc(diagnostics, func(diagnostic codingagent.AgentSessionRuntimeDiagnostic) bool {
-		// pig additive (D20): a grouped build failure stands for one `Failed to load extension` error per member, so it gets Pi's hint too.
-		return strings.Contains(diagnostic.Message, "Failed to load extension") || subprocess.IsBuildFailureGroupMessage(diagnostic.Message)
-	}) {
-		return
-	}
-	hint := extensionLoadFailureHint
-	if chalkStdoutColor() {
-		hint = codingagent.ChalkApply("\x1b[33m", "\x1b[39m", hint)
-	}
-	fmt.Fprintln(os.Stderr, hint)
 }
 
 func invalidConfiguredPackageError(pkg packagemanager.ConfiguredPackage, err error) error {

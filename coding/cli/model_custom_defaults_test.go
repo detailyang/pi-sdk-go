@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/coding"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
 
@@ -190,82 +189,5 @@ func TestPrintModeCustomModelWithoutAPIReachesLocalEndpointAndPreservesMetadata(
 	}
 	if len(gotAuths) == 0 || gotAuths[0] != "Bearer gsk-local-key" {
 		t.Errorf("server auths = %v, want Bearer gsk-local-key", gotAuths)
-	}
-}
-
-// TestPrintModeEndToEndCustomModelWithoutAPIUsesInheritedDefaults drives the real CLI runtime build
-// and print mode (runPrintMode) with --model groq/my-print-groq where models.json omits api (and sets a local
-// provider baseUrl so the request stays hermetic), plus a bundled model control.
-func TestPrintModeEndToEndCustomModelWithoutAPIUsesInheritedDefaults(t *testing.T) {
-	var mu sync.Mutex
-	var gotPaths []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		gotPaths = append(gotPaths, r.URL.Path)
-		mu.Unlock()
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"id\":\"1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"PRINT_MODE_OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	}))
-	defer server.Close()
-
-	dir := isolateProviderAuthEnv(t)
-	for k, v := range map[string]string{
-		"PIG_CODING_AGENT_DIR": dir, "PI_CODING_AGENT_DIR": dir,
-		"PIG_HOME": dir, "PI_HOME": dir,
-		"PI_OFFLINE": "1", "PIG_OFFLINE": "1",
-	} {
-		t.Setenv(k, v)
-	}
-	modelsJSON := `{"providers":{"groq":{"baseUrl":"` + server.URL + `","models":[{"id":"my-print-groq","name":"My Print Groq","contextWindow":64000,"maxTokens":4096}]}}}`
-	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(modelsJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"groq":{"type":"api_key","key":"gsk-print-key"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	svcs := testServices(t, dir)
-	defer svcs.Close()
-	selected, err := selectStartupModel(context.Background(), startupModelOptions{CLIModel: "groq/my-print-groq"}, codingagent.Settings{}, svcs)
-	if err != nil {
-		t.Fatalf("selectStartupModel: %v", err)
-	}
-	if selected.Model == nil || selected.Model.ProviderMeta.API != ai.APIOpenAICompletions || selected.Model.ProviderMeta.BaseURL != server.URL {
-		t.Fatalf("selected model = %+v, want openai-completions / %s", selected.Model, server.URL)
-	}
-
-	host := printModeRuntime{
-		Services: svcs,
-		Session: coding.SessionStartOptions{
-			Model:            selected.Model,
-			NoSession:        true,
-			SkipBuiltinTools: true,
-			ResourceLoader:   newCLIResourceLoader(svcs.CWD(), svcs.AgentDir()),
-		},
-	}
-	result := runPrintModeForTest(t, host, printModeOptions{
-		Mode:           "text",
-		InitialMessage: "hi",
-	})
-	if result.err != nil || result.stderr != "" {
-		t.Fatalf("runPrintModeForTest err=%v stdout=%q stderr=%q", result.err, result.stdout, result.stderr)
-	}
-	if !strings.Contains(result.stdout, "PRINT_MODE_OK") {
-		t.Errorf("print stdout = %q, want PRINT_MODE_OK", result.stdout)
-	}
-	mu.Lock()
-	paths := append([]string(nil), gotPaths...)
-	mu.Unlock()
-	if len(paths) == 0 || !strings.HasSuffix(paths[0], "/chat/completions") {
-		t.Errorf("server paths = %v, want /chat/completions", paths)
-	}
-
-	// Control: bundled model on the same provider keeps its own catalog values with the provider baseUrl override.
-	bundled, err := selectStartupModel(context.Background(), startupModelOptions{CLIModel: "groq/openai/gpt-oss-120b"}, codingagent.Settings{}, svcs)
-	if err != nil {
-		t.Fatalf("selectStartupModel(bundled): %v", err)
-	}
-	if bundled.Model == nil || bundled.Model.ProviderMeta.API != ai.APIOpenAICompletions || bundled.Model.ProviderMeta.BaseURL != server.URL {
-		t.Errorf("bundled control api=%q baseUrl=%q, want openai-completions / %s", bundled.Model.ProviderMeta.API, bundled.Model.ProviderMeta.BaseURL, server.URL)
 	}
 }

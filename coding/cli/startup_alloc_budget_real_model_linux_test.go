@@ -5,19 +5,14 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/internal/perfgate"
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // realModelShape is one way a user names the model of a print-mode run that the faux shortcut (testFauxCLIModel) never takes: the model is
@@ -143,65 +138,3 @@ data: [DONE]
 
 // startupRealModelRuns is how many warm runs of a shape are measured; every run is logged and the smallest is gated, as the faux budgets do.
 const startupRealModelRuns = 3
-
-// TestStartupAllocationBudgetRealModel gates the start-up allocations of a print-mode run whose model is resolved the way a user's --model
-// (or default model) is: through the catalog, the model resolver and the provider's credential, with one request over HTTP. TestStartupAllocationBudget
-// measures the faux shortcut (testFauxCLIModel), which skips that resolution, so a cost of the real path was gated by nothing. The binary
-// runs as a user's does: PIG_TEST_FAUX is not set, so there is no registered test-faux provider either.
-func TestStartupAllocationBudgetRealModel(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary")
-	}
-	for _, shape := range realModelShapes {
-		t.Run(shape.id, func(t *testing.T) {
-			fixture := newStartupFixture(t)
-			fixture.production = true
-			server := newRealModelServer(t)
-			if shape.provider != "" {
-				auth, err := ai.NewAuthStorage(filepath.Join(fixture.agentDir, "auth.json"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := auth.Set(shape.provider, shape.credential); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := os.WriteFile(filepath.Join(fixture.agentDir, "models.json"), []byte(strings.ReplaceAll(shape.models, "%s", server.URL)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			ctx := testbudget.Context(t)
-			args := append(append([]string{}, shape.args...), "--no-extensions", "-p", "reply with exactly: ok")
-			run := func() (objects, bytes uint64) {
-				t.Helper()
-				stats, output := fixture.run(ctx, t, fixture.cwd, args...)
-				if strings.TrimSpace(output) != "ok" {
-					t.Fatalf("pig %v printed %q, want the hermetic provider's reply \"ok\"", args, output)
-				}
-				requests := server.take()
-				if len(requests) != shape.upgrades+1 {
-					t.Fatalf("the provider was asked %+v, want %d WebSocket upgrade attempts and one request", requests, shape.upgrades)
-				}
-				for i, request := range requests {
-					if request.upgrade != (i < shape.upgrades) || request.method != map[bool]string{true: http.MethodGet, false: http.MethodPost}[request.upgrade] || !strings.HasSuffix(request.path, shape.wire) || request.authorization != shape.authorization {
-						t.Fatalf("request %d of %+v is not the %s request to ...%s with Authorization %q", i, requests, map[bool]string{true: "WebSocket upgrade", false: "streamed"}[request.upgrade], shape.wire, shape.authorization)
-					}
-				}
-				return stats.AllocObjects, stats.AllocBytes
-			}
-			run() // stages the embedded docs and SDKs
-			var bestObjects, bestBytes uint64
-			for i := range startupRealModelRuns {
-				objects, bytes := run()
-				t.Logf("run %d: %d bytes, %d objects", i+1, bytes, objects)
-				if i == 0 || objects < bestObjects {
-					bestObjects = objects
-				}
-				if i == 0 || bytes < bestBytes {
-					bestBytes = bytes
-				}
-			}
-			perfgate.Check(t, fmt.Sprintf("process.print_real_model.%s.allocs", shape.id), float64(bestObjects))
-			perfgate.Check(t, fmt.Sprintf("process.print_real_model.%s.bytes", shape.id), float64(bestBytes))
-		})
-	}
-}

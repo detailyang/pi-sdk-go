@@ -31,15 +31,6 @@ type startupModelRuntime struct {
 	availableOf func([]codingagent.RuntimeModel) []codingagent.RuntimeModel
 }
 
-// newStartupModelRuntime is a runtime over a fixed model list whose availability is its providers' configured auth.
-func newStartupModelRuntime(models []codingagent.RuntimeModel, hasAuth func(providerID string) bool) *startupModelRuntime {
-	rt := &startupModelRuntime{loaded: models, hasAuth: hasAuth, auth: map[string]bool{}}
-	rt.availableOf = func(models []codingagent.RuntimeModel) []codingagent.RuntimeModel {
-		return slices.DeleteFunc(slices.Clone(models), func(model codingagent.RuntimeModel) bool { return !rt.HasConfiguredAuth(model.Provider) })
-	}
-	return rt
-}
-
 // newLazyStartupModelRuntime is a runtime over the models load lists when a selection first reads them: an explicit --model
 // resolves through ModelRuntime and reads none (main.ts:803-819 reads modelRuntime only where a step needs it). availableOf is
 // ModelRuntime.AvailableRuntimeModels.

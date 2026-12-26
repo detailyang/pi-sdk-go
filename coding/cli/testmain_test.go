@@ -47,24 +47,6 @@ func TestMain(m *testing.M) {
 	if real := os.Getenv(commandShimRealEnv); real != "" {
 		os.Exit(runCommandShim(real, os.Getenv(commandShimLogEnv)))
 	}
-	if log := os.Getenv(managerLogEnv); log != "" {
-		os.Exit(runLoggingManager(log))
-	}
-	if record := os.Getenv(selfUpdateFixtureEnv); record != "" {
-		if code, ok := runSelfUpdateFixture(record); ok {
-			os.Exit(code)
-		}
-	}
-	if root := os.Getenv(npmUpdateFixtureRootEnv); root != "" {
-		if code, ok := runNpmUpdateFixture(root); ok {
-			os.Exit(code)
-		}
-	}
-	if mode := os.Getenv(standaloneUpdateFixtureEnv); mode != "" {
-		if code, ok := runStandaloneUpdateFixture(mode); ok {
-			os.Exit(code)
-		}
-	}
 	// PIG_TEST_STALL_DUMP (a duration, set by the Windows CI cli steps) bounds the setup before m.Run, which go test's -timeout
 	// alarm does not cover: past it, every goroutine's stack goes to stderr and the binary exits, so a wedge names its frame.
 	stopStallDump := func() {}

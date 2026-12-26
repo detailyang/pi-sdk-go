@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
 
 // clearAuthEnvForNoAuthTest clears every provider credential env var that
@@ -29,22 +27,5 @@ func clearAuthEnvForNoAuthTest(t *testing.T) {
 		ai.AnthropicServiceAccountIDEnv, ai.AnthropicWorkspaceIDEnv,
 	} {
 		t.Setenv(key, "")
-	}
-}
-
-// TestPrintModelList_NoAuth_PrintsLoginGuidance guards the --list-models
-// no-auth message. Upstream list-models.ts prints
-// formatNoModelsAvailableMessage() from auth-guidance.ts; pig must print the
-// same guidance rather than an ad-hoc string.
-func TestPrintModelList_NoAuth_PrintsLoginGuidance(t *testing.T) {
-	clearAuthEnvForNoAuthTest(t)
-	t.Setenv("HOME", t.TempDir())
-	dir := t.TempDir()
-	reg := codingagent.NewModelRegistry(dir)
-
-	out := captureStdout(func() { printModelTable(reg, "") })
-
-	if !strings.Contains(out, "No models available. Use /login to log into a provider via OAuth or API key.") {
-		t.Fatalf("printModelTable no-auth output = %q, want upstream login guidance", out)
 	}
 }

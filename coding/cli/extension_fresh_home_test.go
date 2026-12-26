@@ -1,92 +1,15 @@
 package cli
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/internal/testenv"
 )
-
-// A released pig binary carries its extension SDKs embedded and stages them
-// into the config root. A user with no PiG checkout must be able to scaffold a
-// Go, Rust, or Python extension in one HOME and load it from a fresh HOME,
-// including the pre-trust load that runs before the session starts.
-func TestFreshHomeLoadsScaffoldedExtensionsWithoutCheckout(t *testing.T) {
-	binary := buildReleasePigBinary(t)
-	toolchainEnv := freshHomeToolchainEnv(t)
-	for _, lang := range []string{"go", "rust", "python"} {
-		t.Run(lang, func(t *testing.T) {
-			t.Parallel()
-			work := t.TempDir()
-			name := "fresh" + lang
-			source := filepath.Join(work, name)
-			initHome := t.TempDir()
-			runFreshHomePig(t, binary, toolchainEnv, initHome, work, "extension", "init", source, "--lang", lang)
-
-			project := trustProjectFixture(t)
-			loadHome := t.TempDir()
-			output := runFreshHomePig(t, binary, append(slices.Clone(toolchainEnv), "PIG_STARTUP_TRACE=1"), loadHome, project, "-ne", "-e", source, "--list-models")
-			if strings.Contains(output, "cannot locate") || strings.Contains(output, "warning:") {
-				t.Fatalf("fresh HOME load reported an SDK failure:\n%s", output)
-			}
-			handshake := strings.Index(output, "extension."+name+".handshake-done")
-			preload := strings.Index(output, "trust-preload-done")
-			if handshake < 0 || preload < 0 || handshake > preload {
-				t.Fatalf("extension %s did not load before the pre-trust load finished:\n%s", name, output)
-			}
-		})
-	}
-}
-
-// `pig login --list` inspects configured extensions for OAuth providers before
-// any session starts, so it must stage the SDKs it builds against too.
-func TestFreshHomeLoginListInspectsScaffoldedExtension(t *testing.T) {
-	binary := buildReleasePigBinary(t)
-	toolchainEnv := freshHomeToolchainEnv(t)
-	work := t.TempDir()
-	source := filepath.Join(work, "freshlogin")
-	runFreshHomePig(t, binary, toolchainEnv, t.TempDir(), work, "extension", "init", source, "--lang", "go")
-
-	loadHome := t.TempDir()
-	agentDir := filepath.Join(loadHome, ".pig", "agent")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := json.Marshal(map[string][]string{"extensions": {source}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "settings.json"), settings, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	output := runFreshHomePig(t, binary, toolchainEnv, loadHome, work, "login", "--list", "--json")
-	var listed struct {
-		Diagnostics []authInspectionDiagnostic `json:"diagnostics"`
-	}
-	if err := json.Unmarshal([]byte(output), &listed); err != nil {
-		t.Fatalf("decode login --list output: %v\n%s", err, output)
-	}
-	if len(listed.Diagnostics) != 0 {
-		t.Fatalf("fresh HOME login --list could not inspect the extension: %+v", listed.Diagnostics)
-	}
-}
-
-// buildReleasePigBinary builds pig the way a release does: no cgo, trimmed
-// paths, and no VCS stamp, so nothing in the binary points back at this tree.
-func buildReleasePigBinary(t *testing.T) string {
-	t.Helper()
-	out, err := releaseTestBinary.get(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
 
 // freshHomeToolchainEnv keeps the language toolchains and their caches, which a
 // user's machine has, and drops every variable that could point pig at this

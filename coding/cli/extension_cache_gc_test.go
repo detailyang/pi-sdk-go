@@ -5,16 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
-	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // beyondCacheRetention moves a fake clock past the 30-day retention of an unused entry.
@@ -53,129 +49,6 @@ func publishExpiredCacheEntry(t *testing.T, cacheRoot string) (entry string, lat
 	}
 	future := time.Now().Add(beyondCacheRetention)
 	return published.Dir, func() time.Time { return future }
-}
-
-// Startup never waits for the cache collection. The collector is in the middle of removing an entry,
-// blocked in the file system, and start has returned: the daily collection of a 1.4 GB cache on NFS took
-// tens of minutes while pig accepted no input.
-func TestStartAutomaticExtensionCacheGCReturnsBeforeCollectionFinishes(t *testing.T) {
-	cacheRoot := isolateAutomaticCacheGC(t)
-	_, later := publishExpiredCacheEntry(t, cacheRoot)
-	automaticCacheGCNow = later
-	removing := make(chan struct{})
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseCollection := func() { releaseOnce.Do(func() { close(release) }) }
-	// A start that waits for the collection holds it until the test ends; releasing it lets the test fail instead of hanging.
-	t.Cleanup(releaseCollection)
-	automaticCacheGCRemoveAll = func(string) error {
-		close(removing)
-		<-release
-		return nil
-	}
-
-	scheduleAutomaticExtensionCacheGC(nil)
-	returned := make(chan struct{})
-	go func() {
-		startAutomaticExtensionCacheGC(t.Context())
-		close(returned)
-	}()
-	select {
-	case <-returned:
-	case <-time.After(testbudget.Wait(t)):
-		t.Fatal("startAutomaticExtensionCacheGC waited for the collection")
-	}
-	select {
-	case <-removing:
-	case <-time.After(testbudget.Wait(t)):
-		t.Fatal("the collection never started")
-	}
-	if _, err := os.Stat(filepath.Join(cacheRoot, ".last-auto-gc")); !os.IsNotExist(err) {
-		t.Fatalf("marker written before the collection finished: %v", err)
-	}
-	releaseCollection()
-	// Wait for the collection to finish on its own: stopping it first would cancel it, and a cancelled collection writes no marker.
-	extensionCacheGC.mu.Lock()
-	done := extensionCacheGC.done
-	extensionCacheGC.mu.Unlock()
-	select {
-	case <-done:
-	case <-time.After(testbudget.Wait(t)):
-		t.Fatal("the released collection did not finish")
-	}
-	if _, err := os.Stat(filepath.Join(cacheRoot, ".last-auto-gc")); err != nil {
-		t.Fatalf("finished collection wrote no marker: %v", err)
-	}
-}
-
-func TestStartAutomaticExtensionCacheGCRunsOnlyWhenScheduledAndOnlyOnce(t *testing.T) {
-	isolateAutomaticCacheGC(t)
-	var runs atomic.Int32
-	automaticCacheGCRun = func(context.Context, []subprocess.ExtConfig) error { runs.Add(1); return nil }
-
-	startAutomaticExtensionCacheGC(t.Context())
-	stopAutomaticExtensionCacheGC()
-	if runs.Load() != 0 {
-		t.Fatalf("collection ran with nothing scheduled: %d", runs.Load())
-	}
-	scheduleAutomaticExtensionCacheGC([]subprocess.ExtConfig{{Name: "a"}})
-	startAutomaticExtensionCacheGC(t.Context())
-	startAutomaticExtensionCacheGC(t.Context())
-	stopAutomaticExtensionCacheGC()
-	if runs.Load() != 1 {
-		t.Fatalf("collections = %d, want one per process", runs.Load())
-	}
-}
-
-// The collection is bound to the process: stopping cancels it and waits for it, and the collector sees the cancellation.
-func TestStopAutomaticExtensionCacheGCCancelsTheCollection(t *testing.T) {
-	isolateAutomaticCacheGC(t)
-	running := make(chan struct{})
-	var observed atomic.Value
-	automaticCacheGCRun = func(ctx context.Context, _ []subprocess.ExtConfig) error {
-		close(running)
-		<-ctx.Done()
-		observed.Store(ctx.Err())
-		return ctx.Err()
-	}
-	scheduleAutomaticExtensionCacheGC(nil)
-	startAutomaticExtensionCacheGC(t.Context())
-	<-running
-	stopped := make(chan struct{})
-	go func() { stopAutomaticExtensionCacheGC(); close(stopped) }()
-	select {
-	case <-stopped:
-	case <-time.After(testbudget.Wait(t)):
-		t.Fatal("stop did not return")
-	}
-	if err, _ := observed.Load().(error); !errors.Is(err, context.Canceled) {
-		t.Fatalf("collector context error = %v, want context.Canceled", err)
-	}
-	if message := readAutomaticCacheGCFailure(); message != "" {
-		t.Fatalf("a cancelled collection recorded a failure: %q", message)
-	}
-}
-
-// A collection that fails in the background cannot write to the terminal the interactive UI owns. It records
-// the failure for `pig extensions cache stats`, and a later success clears it.
-func TestAutomaticExtensionCacheGCRecordsFailureInsteadOfPrinting(t *testing.T) {
-	isolateAutomaticCacheGC(t)
-	automaticCacheGCRun = func(context.Context, []subprocess.ExtConfig) error { return errors.New("disk on fire") }
-	scheduleAutomaticExtensionCacheGC(nil)
-	startAutomaticExtensionCacheGC(t.Context())
-	stopAutomaticExtensionCacheGC()
-	if got := readAutomaticCacheGCFailure(); got != "disk on fire" {
-		t.Fatalf("recorded failure = %q", got)
-	}
-
-	resetAutomaticExtensionCacheGC()
-	automaticCacheGCRun = func(context.Context, []subprocess.ExtConfig) error { return nil }
-	scheduleAutomaticExtensionCacheGC(nil)
-	startAutomaticExtensionCacheGC(t.Context())
-	stopAutomaticExtensionCacheGC()
-	if got := readAutomaticCacheGCFailure(); got != "" {
-		t.Fatalf("failure survived a successful collection: %q", got)
-	}
 }
 
 // The collection that found an entry busy still finishes: it records its marker, so the next start does not
@@ -269,22 +142,5 @@ func TestAutomaticExtensionCacheGCCancelledAtTheLastEntryWritesNoMarker(t *testi
 	}
 	if _, err := os.Stat(filepath.Join(cacheRoot, ".last-auto-gc")); !os.IsNotExist(err) {
 		t.Fatalf("marker written by a cancelled collection: %v", err)
-	}
-}
-
-// `pig extensions cache stats` shows the failure of the last background collection, which could not print it.
-func TestExtensionsCacheStatsShowsTheLastAutomaticPruneFailure(t *testing.T) {
-	cacheRoot := isolateAutomaticCacheGC(t)
-	if err := os.MkdirAll(cacheRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cacheRoot, ".auto-gc.error"), []byte("prune extension cache: boom\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	stdout, stderr, code := captureStdoutStderr(t, func() int {
-		return runExtensionsCommand([]string{"extensions", "cache", "stats"})
-	})
-	if code != 0 || !strings.Contains(stderr, "the last automatic prune failed: prune extension cache: boom") {
-		t.Fatalf("stats code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }

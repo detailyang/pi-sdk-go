@@ -7,105 +7,13 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/internal/testenv"
-
-	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
-	"github.com/Pi-in-Go/PiG/coding/piglet"
-	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
-
-func TestStockPigDependencyGraphExcludesProductResources(t *testing.T) {
-	root := testenv.ModuleRoot(t)
-	cmd := exec.Command("go", "list", "-deps", "./cmd/pig")
-	cmd.Dir = root
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("list Stock Pig dependencies: %v\n%s", err, output)
-	}
-	for _, forbidden := range []string{
-		"github.com/Pi-in-Go/PiG/piglets/standard",
-		"github.com/Pi-in-Go/PiG/easter-eggs",
-		"github.com/Pi-in-Go/PiG/apps/pig-roam",
-	} {
-		if strings.Contains(string(output), forbidden) {
-			t.Fatalf("Stock Pig dependency graph contains product package %q", forbidden)
-		}
-	}
-}
-
-func TestPiGStandardRequiresAndResolvesOnlyFusedExtensions(t *testing.T) {
-	root := testenv.ModuleRoot(t)
-	standardPath := filepath.Join(root, "piglets", "standard", "pig-standard.yaml")
-	standard, err := piglet.Parse(standardPath)
-	if err != nil {
-		t.Fatalf("parse PiG Standard: %v", err)
-	}
-	if standard.Build == nil || standard.Build.ExtensionRealization != "fused" {
-		t.Fatalf("PiG Standard build.extensionRealization = %#v, want fused", standard.Build)
-	}
-	if standard.Release == nil || standard.Release.Version != PigVersion {
-		t.Fatalf("PiG Standard release.version = %#v, want %q", standard.Release, PigVersion)
-	}
-	standardExtensions := make(map[string]bool, len(standard.Extensions))
-	for _, entry := range standard.Extensions {
-		standardExtensions[entry.Name] = true
-	}
-	for _, required := range []string{"piglogin", "pigrunner"} {
-		if !standardExtensions[required] {
-			t.Fatalf("PiG Standard does not select required extension %q", required)
-		}
-	}
-	resolved, resolutionErrors := piglet.ResolveExtensions(standard)
-	if len(resolutionErrors) > 0 {
-		t.Fatalf("resolve PiG Standard extensions: %v", resolutionErrors)
-	}
-	if len(resolved) != len(standard.Extensions) {
-		t.Fatalf("resolved %d of %d PiG Standard extensions", len(resolved), len(standard.Extensions))
-	}
-	configs := make([]subprocess.ExtConfig, 0, len(resolved))
-	for _, extension := range resolved {
-		config, _, err := subprocess.ResolveExtConfigWithIdentity(extension.Path, extension.Entry.Name)
-		if err != nil {
-			t.Fatalf("resolve PiG Standard extension %q: %v", extension.Entry.Name, err)
-		}
-		config.Enabled = true
-		configs = append(configs, config)
-	}
-	cells := subprocess.PlanCells(configs, nil)
-	planned := 0
-	for _, cell := range cells {
-		planned += len(cell.Extensions)
-		if cell.Strategy != subprocess.CellStrategyPackedGo {
-			t.Errorf("PiG Standard cell %q uses %s, want fused-compatible packed-go", cell.Key, cell.Strategy)
-		}
-	}
-	if planned != len(standard.Extensions) {
-		t.Fatalf("planned %d of %d PiG Standard extensions", planned, len(standard.Extensions))
-	}
-}
-
-func TestStockPigDoesNotRegisterStandardCommands(t *testing.T) {
-	commands := map[string]bool{}
-	for _, command := range codingagent.BuiltinSlashCommands() {
-		commands[command.Name] = true
-	}
-	for _, productCommand := range []string{"sprite", "runner", "pig-runner", "onboard", "harness"} {
-		if commands[productCommand] {
-			t.Fatalf("Stock Pig registers PiG Standard command %q", productCommand)
-		}
-	}
-	for _, args := range [][]string{{"marketplace"}, {"runner"}} {
-		if code := runPigPreSessionCommand(args); code != -1 {
-			t.Fatalf("Stock Pig handled product command %q with code %d", args[0], code)
-		}
-	}
-}
 
 func TestRawPigContainsNoUnnamespacedAdditiveState(t *testing.T) {
 	root := testenv.ModuleRoot(t)

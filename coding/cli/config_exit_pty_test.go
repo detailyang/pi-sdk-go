@@ -17,32 +17,6 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
-// Pi's ConfigSelectorComponent maps tui.select.cancel (Escape) to onCancel and
-// matchesKey(data, "ctrl+c") to onExit (config-selector.ts:487-493); both end
-// the process with status 0 after ui.stop() restores the terminal
-// (cli/config-selector.ts:41-49). A terminal that has enabled the Kitty
-// keyboard protocol reports Ctrl+C as CSI-u, never as byte 0x03.
-// Regression for issue #89: Ctrl+C left `pig config` running.
-func TestConfigSelectorExitKeysRestoreTerminal(t *testing.T) {
-	t.Parallel()
-	binary := buildPigBinaryForSignalTest(t)
-	for _, tc := range []struct {
-		name  string
-		kitty bool
-		key   string
-	}{
-		{"escape", false, "\x1b"},
-		{"escape-kitty", true, "\x1b[27u"},
-		{"ctrl-c-legacy", false, "\x03"},
-		{"ctrl-c-kitty", true, "\x1b[99;5u"},
-		{"ctrl-c-kitty-press-event", true, "\x1b[99;5:1u"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			runConfigExitKey(t, binary, tc.kitty, tc.key)
-		})
-	}
-}
-
 func runConfigExitKey(t *testing.T, binary string, kitty bool, key string) {
 	home, agentDir := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(agentDir, "settings.json"), []byte(`{"theme":"dark"}`), 0o600); err != nil {

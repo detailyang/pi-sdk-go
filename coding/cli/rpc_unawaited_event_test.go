@@ -106,16 +106,6 @@ func writeReasoningModel(t *testing.T, agentDir string) {
 	}
 }
 
-func startUnawaitedPig(t *testing.T, extension string, extraEnv []string) *rpcProcess {
-	t.Helper()
-	home := t.TempDir()
-	agent := filepath.Join(home, "agent")
-	writeReasoningModel(t, agent)
-	env := []string{"HOME=" + home, "PIG_HOME=" + filepath.Join(home, ".pig"), "PIG_CODING_AGENT_DIR=" + agent}
-	env = append(env, extraEnv...)
-	return startRPCProcessAt(t, t.TempDir(), env, "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-session", "--model", "probe/r1", "-e", extension)
-}
-
 func startUnawaitedPi(t *testing.T, extraEnv ...string) *rpcProcess {
 	t.Helper()
 	root, err := filepath.Abs("../..")
@@ -135,29 +125,6 @@ func startUnawaitedPi(t *testing.T, extraEnv ...string) *rpcProcess {
 	args := []string{filepath.Join(piRoot, "dist", "cli.js"), "--mode", "rpc", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-session", "--model", "probe/r1",
 		"-e", filepath.Join(root, "coding", "cli", "testdata", "rpc-settle-wait.mjs")}
 	return startJSONLProcessAt(t, t.TempDir(), env, node, args...)
-}
-
-// unawaitedImplementations builds each fixture once for the test t.
-func unawaitedImplementations(t *testing.T) []unawaitedImplementation {
-	t.Helper()
-	abs := func(name string) string {
-		path, err := filepath.Abs(filepath.Join("testdata", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	node, python, lisp := abs("rpc-settle-wait.mjs"), abs("rpc-settle-wait.py"), abs("rpc-settle-wait.lisp")
-	goFixture := buildGoSDKFixture(t, "rpc-settle-wait-go")
-	rustFixture := buildRustSettleWait(t)
-	return []unawaitedImplementation{
-		{"pi", true, startUnawaitedPi},
-		{"pig-node", true, func(t *testing.T, env ...string) *rpcProcess { return startUnawaitedPig(t, node, env) }},
-		{"pig-go", false, func(t *testing.T, env ...string) *rpcProcess { return startUnawaitedPig(t, goFixture, env) }},
-		{"pig-rust", false, func(t *testing.T, env ...string) *rpcProcess { return startUnawaitedPig(t, rustFixture, env) }},
-		{"pig-python", false, func(t *testing.T, env ...string) *rpcProcess { return startUnawaitedPig(t, python, env) }},
-		{"pig-lisp", false, func(t *testing.T, env ...string) *rpcProcess { return startUnawaitedPig(t, lisp, env) }},
-	}
 }
 
 // unawaitedCall is one RPC command whose Session call Pi follows with `void this._extensionRunner.emit(...)`.
@@ -225,14 +192,6 @@ func callAndObserve(p *rpcProcess, event string, request map[string]any, limit t
 		}
 	}
 	return out
-}
-
-// TestRPCUnawaitedEventAcrossSDKs builds the fixtures once for the rows below.
-func TestRPCUnawaitedEventAcrossSDKs(t *testing.T) {
-	impls := unawaitedImplementations(t)
-	t.Run("ReplyDoesNotWaitForAHandler", func(t *testing.T) { rpcUnawaitedReplyDoesNotWait(t, impls) })
-	t.Run("ShortWaitOrder", func(t *testing.T) { rpcUnawaitedShortWaitOrder(t, impls) })
-	t.Run("ComputeOrder", func(t *testing.T) { rpcUnawaitedComputeOrder(t, impls) })
 }
 
 // An RPC command that changes the session name or the thinking level returns to the client while an extension's handler for the event waits on a
@@ -339,80 +298,6 @@ func rpcUnawaitedComputeOrder(t *testing.T, impls []unawaitedImplementation) {
 				}
 				p.closeAndWait("after the handler returned")
 			})
-		}
-	}
-}
-
-// TestRPCUnawaitedEventLatencyProbe measures how long the reply of set_session_name and set_thinking_level takes in each SDK while the handler returns
-// at once, after 50 ms, or never. It is a measurement, not a gate, and runs only when PIG_PROBE_NAME_LATENCY is set:
-//
-//	PIG_PROBE_NAME_LATENCY=1 go test ./coding/cli -run TestRPCUnawaitedEventLatencyProbe -v
-//
-// PIG_PROBE_NAME_N sets the calls per cell (default 50) and PIG_PROBE_NAME_CAP_MS how long a call is awaited (default 12000); a cell stops at its first call
-// that has no reply by then. PIG_PROBE_NAME_IMPL names one implementation.
-func TestRPCUnawaitedEventLatencyProbe(t *testing.T) {
-	if os.Getenv("PIG_PROBE_NAME_LATENCY") == "" {
-		t.Skip("a measurement: set PIG_PROBE_NAME_LATENCY=1")
-	}
-	n, capMS := 50, 12000
-	if v, err := strconv.Atoi(os.Getenv("PIG_PROBE_NAME_N")); err == nil && v > 0 {
-		n = v
-	}
-	if v, err := strconv.Atoi(os.Getenv("PIG_PROBE_NAME_CAP_MS")); err == nil && v > 0 {
-		capMS = v
-	}
-	limit := time.Duration(capMS) * time.Millisecond
-	// auto >= 0: the handler awaits the peer, which answers after auto; auto < 0: the peer never answers; busy > 0: the handler computes for busy milliseconds, awaiting nothing.
-	handlers := []struct {
-		name string
-		auto time.Duration
-		busy int
-	}{
-		{"at-once", 0, 0}, {"await-50ms", 50 * time.Millisecond, 0}, {"await-700ms", 700 * time.Millisecond, 0}, {"never", -1, 0},
-		{"compute-50ms", -1, 50}, {"compute-700ms", -1, 700},
-	}
-	for _, impl := range unawaitedImplementations(t) {
-		if only := os.Getenv("PIG_PROBE_NAME_IMPL"); only != "" && only != impl.name {
-			continue
-		}
-		for _, call := range unawaitedCalls() {
-			for _, handler := range handlers {
-				t.Run(impl.name+"/"+call.command+"/"+handler.name, func(t *testing.T) {
-					peer := newUnawaitedPeer(t, handler.auto)
-					env := []string{"RPC_NAME_ADDR=" + peer.addr()}
-					if handler.busy > 0 {
-						env = []string{"RPC_NAME_BUSY_MS=" + strconv.Itoa(handler.busy)}
-					}
-					p := impl.start(t, env...)
-					awaitReady(p)
-					var replies []time.Duration
-					var effectFirst, replyFirst, noReply int
-					for i := range n {
-						out := callAndObserve(p, call.event, call.message("c"+strconv.Itoa(i), i), limit, handler.auto >= 0 || handler.busy > 0)
-						if !out.replied {
-							noReply++
-							break
-						}
-						replies = append(replies, out.reply)
-						switch {
-						case !out.effectArrived:
-						case out.effectFirst:
-							effectFirst++
-						default:
-							replyFirst++
-						}
-					}
-					slices.Sort(replies)
-					pick := func(q int) time.Duration {
-						if len(replies) == 0 {
-							return -1
-						}
-						return replies[min(len(replies)-1, len(replies)*q/100)]
-					}
-					t.Logf("PROBE impl=%s rpc=%s handler=%s n=%d replied=%d no-reply-within-%s=%d p50=%v p95=%v max=%v effect-before-reply=%d reply-before-effect=%d",
-						impl.name, call.command, handler.name, n, len(replies), limit, noReply, pick(50), pick(95), pick(100), effectFirst, replyFirst)
-				})
-			}
 		}
 	}
 }

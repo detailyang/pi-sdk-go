@@ -3,9 +3,6 @@ package cli
 import (
 	"os"
 	"sync"
-	"syscall"
-
-	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
 
 var (
@@ -27,17 +24,6 @@ func setTerminationShutdownHook(fn func()) {
 	terminationShutdownFunc = fn
 }
 
-// runTerminationShutdownHook runs the registered hook, if any, to completion.
-// Upstream's signal shutdown awaits runtimeHost.dispose() with no deadline.
-func runTerminationShutdownHook() {
-	terminationShutdownMu.Lock()
-	fn := terminationShutdownFunc
-	terminationShutdownMu.Unlock()
-	if fn != nil {
-		fn()
-	}
-}
-
 var (
 	terminationExitRecordOnce sync.Once
 	terminationPreludeFunc    func()
@@ -57,31 +43,4 @@ func setTerminationPrelude(fn func()) {
 	terminationShutdownMu.Lock()
 	defer terminationShutdownMu.Unlock()
 	terminationPreludeFunc = fn
-}
-
-// noteTerminationSignal runs the termination prelude and records the exit once, then marks the process as ending by
-// sig. Main's handler and print mode's handler both receive the signal, and print mode's handler exits the process
-// itself, so each calls this before any other work: whichever runs first, the other waits here until the prelude and
-// the record are done.
-func noteTerminationSignal(sig os.Signal) (syscall.Signal, bool) {
-	terminationExitRecordOnce.Do(func() {
-		terminationShutdownMu.Lock()
-		prelude := terminationPreludeFunc
-		decide := terminationRecordFunc
-		terminationShutdownMu.Unlock()
-		if prelude != nil {
-			prelude()
-		}
-		if decide != nil && !decide(sig) {
-			return
-		}
-		// pig additive (D102): Pi exits on SIGTERM and SIGHUP without a trace. RecordEnding claims the process's one
-		// exit.log line for the first cause observed, and a later ending adds none (internal/codingagent/exit_ending.go).
-		codingagent.RecordEnding(codingagent.AgentDir(), "received "+codingagent.SignalName(sig))
-	})
-	sysSig, ok := sig.(syscall.Signal)
-	if ok {
-		receivedTerminationSignal.Store(int32(sysSig))
-	}
-	return sysSig, ok
 }

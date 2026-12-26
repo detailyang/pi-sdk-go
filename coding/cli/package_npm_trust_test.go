@@ -76,39 +76,6 @@ func TestPackageNpmCommandUsesResolvedTrust(t *testing.T) {
 	}
 }
 
-// package-manager-cli.ts:750-756 uses saved trust only for updates, not defaultProjectTrust.
-func TestPackageUpdateNpmCommandTrust(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		saved *bool
-		flags []string
-		want  string
-	}{
-		{"undecided", nil, nil, "global"},
-		{"denied", new(false), nil, "global"},
-		{"saved", new(true), nil, "project"},
-		{"approve", new(false), []string{"--approve"}, "project"},
-		{"no-approve", new(true), []string{"--no-approve"}, "global"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cwd, agentDir, record := npmTrustFixture(t)
-			t.Chdir(cwd)
-			if tc.saved != nil {
-				if err := codingagent.NewProjectTrustStore(agentDir).Set(cwd, tc.saved); err != nil {
-					t.Fatal(err)
-				}
-			}
-			_, stderr, code := captureStdoutStderr(t, func() int {
-				return runPackageCommand(append([]string{"update", "--extensions"}, tc.flags...))
-			})
-			if code != 0 {
-				t.Fatalf("exit=%d stderr=%s", code, stderr)
-			}
-			assertNpmTrustRecord(t, record, tc.want)
-		})
-	}
-}
-
 // Pi: packages/coding-agent/src/core/settings-manager.ts:1121 (SettingsManager.getNpmCommand).
 func TestPackageNpmCommandRetainsOverrides(t *testing.T) {
 	cwd, agentDir, record := npmTrustFixture(t)
@@ -191,74 +158,6 @@ func TestPackageRegistrySourcesRequireProjectTrust(t *testing.T) {
 			}
 			if got := strings.Contains(string(calls), "https://project.invalid/registry"); got != trusted {
 				t.Fatalf("project registry used=%t, trusted=%t: %s", got, trusted, calls)
-			}
-		})
-	}
-}
-
-func TestPackageContextNpmCommandRespectsDeniedTrust(t *testing.T) {
-	cwd, agentDir, record := npmTrustFixture(t)
-	t.Chdir(cwd)
-	if err := codingagent.NewProjectTrustStore(agentDir).Set(cwd, new(false)); err != nil {
-		t.Fatal(err)
-	}
-	_, _, sm, err := packageContext()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(filepath.Join(agentDir, "npm", "node_modules")); err != nil {
-		t.Fatal(err)
-	}
-	packageManagerFor(cwd, sm, nil).ListConfiguredPackages()
-	assertNpmTrustRecord(t, record, "global")
-}
-
-func TestPackageInstallRemoveNpmCommandTrust(t *testing.T) {
-	for _, operation := range []string{"install", "remove"} {
-		for _, tc := range []struct {
-			name  string
-			saved *bool
-			flags []string
-			want  string
-		}{
-			{"default-always", nil, nil, "project"},
-			{"denied-overrides-default", new(false), nil, "global"},
-			{"no-approve-overrides-saved", new(true), []string{"--no-approve"}, "global"},
-			{"approve-overrides-denied", new(false), []string{"--approve"}, "project"},
-		} {
-			t.Run(operation+"/"+tc.name, func(t *testing.T) {
-				cwd, agentDir, record := npmTrustFixture(t)
-				t.Chdir(cwd)
-				if tc.saved != nil {
-					if err := codingagent.NewProjectTrustStore(agentDir).Set(cwd, tc.saved); err != nil {
-						t.Fatal(err)
-					}
-				}
-				_, stderr, code := captureStdoutStderr(t, func() int {
-					return runPackageCommand(append([]string{operation, "npm:fake-package"}, tc.flags...))
-				})
-				if code != 0 {
-					t.Fatalf("exit=%d stderr=%s", code, stderr)
-				}
-				assertNpmTrustRecord(t, record, tc.want)
-			})
-		}
-	}
-}
-
-func TestPackageLocalMutationRequiresTrustBeforeCommand(t *testing.T) {
-	for _, operation := range []string{"install", "remove"} {
-		t.Run(operation, func(t *testing.T) {
-			cwd, _, record := npmTrustFixture(t)
-			t.Chdir(cwd)
-			_, stderr, code := captureStdoutStderr(t, func() int {
-				return runPackageCommand([]string{operation, "npm:fake-package", "--local", "--no-approve"})
-			})
-			if code != 1 || !strings.Contains(stderr, "Project is not trusted. Use --approve to modify local package config.") {
-				t.Fatalf("exit=%d stderr=%s", code, stderr)
-			}
-			if _, err := os.Stat(record); !os.IsNotExist(err) {
-				t.Fatalf("untrusted local operation ran a command: %v", err)
 			}
 		})
 	}

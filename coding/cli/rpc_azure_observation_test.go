@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -21,10 +20,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/hexops/gotextdiff"
-	"github.com/hexops/gotextdiff/myers"
-	"github.com/hexops/gotextdiff/span"
 
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
@@ -46,61 +41,6 @@ type azureRPCOracleFile struct {
 		Fixture string            `json:"fixture"`
 		Records []json.RawMessage `json:"records"`
 	} `json:"cases"`
-}
-
-// TestRPCAzureOpenAIResponsesObservation runs the real pig binary in --mode rpc against one loopback Azure OpenAI Responses server and compares the
-// first assistant message_start (the start state) with Pi 0.87.1's, run after run. With -rpc33-azure-full it compares every record of that message
-// (message_start, each message_update, message_end).
-// upstream: packages/coding-agent/src/modes/rpc/rpc-mode.ts:354-363; packages/ai/src/api/azure-openai-responses.ts;
-// oracle: coding/testdata/rpc33-observation/providers/azure-openai-responses/rpc.mjs.
-func TestRPCAzureOpenAIResponsesObservation(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs the pig binary")
-	}
-	t.Parallel()
-	data, err := os.ReadFile(azureRPCOracle)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var oracle azureRPCOracleFile
-	if err := json.Unmarshal(data, &oracle); err != nil {
-		t.Fatal(err)
-	}
-	if len(oracle.Cases) != 4 {
-		t.Fatalf("oracle has %d cases; buffered and pending for tool and text require 4", len(oracle.Cases))
-	}
-	bin := buildPigBinaryForSignalTest(t)
-	for _, c := range oracle.Cases {
-		t.Run(c.Shape+"/"+c.Fixture, func(t *testing.T) {
-			records := c.Records
-			if !*azureRPCFull {
-				records = records[:1]
-			}
-			want := canonicalRPCRecords(t, records)
-			var failures atomic.Int32
-			var wg sync.WaitGroup
-			jobs := make(chan int)
-			for range 8 {
-				wg.Go(func() {
-					for run := range jobs {
-						got := runAzureRPCOnce(t, bin, oracle.Bodies, c.Shape, c.Fixture, len(records))
-						if !bytes.Equal(got, want) && failures.Add(1) == 1 {
-							diff := gotextdiff.ToUnified("Pi", "Go", string(want), myers.ComputeEdits(span.URIFromPath("rpc"), string(want), string(got)))
-							t.Errorf("run %d differs from Pi\n%v", run, diff)
-						}
-					}
-				})
-			}
-			for run := range *azureRPCRuns {
-				jobs <- run
-			}
-			close(jobs)
-			wg.Wait()
-			if n := failures.Load(); n != 0 {
-				t.Errorf("%d of %d runs differ from Pi", n, *azureRPCRuns)
-			}
-		})
-	}
 }
 
 func canonicalRPCRecords(t *testing.T, records []json.RawMessage) []byte {

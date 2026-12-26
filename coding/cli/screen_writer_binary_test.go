@@ -15,8 +15,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // The parts of a JSON or RPC run that differ between two runs of the same command: the session's id, alone and in its file's name, and the times:
@@ -38,56 +36,6 @@ func TestScreenWriterRunVaryingCoversTheTimes(t *testing.T) {
 	}
 	if !strings.Contains(a, `"stopReason":"stop"`) || !strings.Contains(a, `"thinkingLevel":"off"`) {
 		t.Errorf("more than the times is left out of the comparison: %s", a)
-	}
-}
-
-// The screen writer (D624) is built when an interactive run starts and never before, and the built binary shows it: under every value of
-// PIG_TUI_SCREEN_WRITER and of terminal.screenWriter, `pig --version` and a print, a JSON and an RPC run write the same bytes (but for
-// screenWriterRunVarying), and none of their allocations, package initializers included, is made by a function of the screen writer.
-// The allocations are PIG_PROFILE=allocs with every allocation sampled (GODEBUG=memprofilerate=1).
-func TestNoScreenWriterOutsideInteractiveMode(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary")
-	}
-	fixture := newStartupFixture(t)
-	ctx := testbudget.Context(t)
-	model := []string{"--model", "test-faux/faux-1", "--no-extensions"}
-	for _, mode := range []struct {
-		name, stdin string
-		args        []string
-	}{
-		{"version", "", []string{"--version"}},
-		{"print", "", startupPrompt},
-		{"json", "", append(model[:len(model):len(model)], "--mode", "json", "reply with exactly: ok")},
-		{"rpc", `{"id":"1","type":"get_state"}` + "\n" + `{"id":"2","type":"prompt","message":"reply with exactly: ok"}` + "\n", append(model[:len(model):len(model)], "--mode", "rpc")},
-	} {
-		t.Run(mode.name, func(t *testing.T) {
-			var first string
-			for _, setting := range []string{"", "writer", "pi"} {
-				settings := filepath.Join(fixture.agentDir, "settings.json")
-				if err := os.RemoveAll(settings); err != nil {
-					t.Fatal(err)
-				}
-				if setting != "" {
-					if err := os.WriteFile(settings, []byte(`{"terminal":{"screenWriter":"`+setting+`"}}`), 0o644); err != nil {
-						t.Fatal(err)
-					}
-				}
-				for _, variable := range []string{"unset", "", "1", "pi"} {
-					output, functions := fixture.runForScreenWriter(ctx, t, variable, mode.stdin, mode.args...)
-					if len(functions) != 0 {
-						t.Errorf("terminal.screenWriter %q, PIG_TUI_SCREEN_WRITER %q: allocations by %q", setting, variable, functions)
-					}
-					output = screenWriterRunVarying.ReplaceAllString(output, "<varies>")
-					if first == "" {
-						first = output
-					}
-					if output == "" || output != first {
-						t.Errorf("terminal.screenWriter %q, PIG_TUI_SCREEN_WRITER %q wrote\n%s\nwant what the first run wrote\n%s", setting, variable, output, first)
-					}
-				}
-			}
-		})
 	}
 }
 

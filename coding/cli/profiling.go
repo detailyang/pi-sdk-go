@@ -31,12 +31,6 @@ func exitProcess(code int) {
 	os.Exit(code)
 }
 
-// exitProcessBySignal does the cleanup of exitProcess, then ends the process by sig as its default action does (dieBySignal), so a parent sees death by that signal.
-func exitProcessBySignal(sig os.Signal) {
-	releaseForExit()
-	dieBySignal(sig)
-}
-
 // releaseForExit is the cleanup every exit does before the process ends.
 func releaseForExit() {
 	stopAutomaticExtensionCacheGC()

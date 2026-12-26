@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -9,7 +8,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/coding"
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
@@ -170,65 +168,6 @@ func TestUpstreamHeadlessExtendResourcesRejectsInvalidFileURLs(t *testing.T) {
 				},
 			}}); err == nil {
 				t.Fatal("invalid file URL was accepted")
-			}
-		})
-	}
-}
-
-// print-mode.ts:158-160: a throw while binding extensions prints error.message
-// and exits 1 without sending a prompt. The message is Node's bare fileURLToPath text.
-func TestPrintModeInvalidDiscoveredFileURLFailsBind(t *testing.T) {
-	provider := ai.NewFauxProvider(ai.FauxConfig{})
-	host := printModeTestHost(t, provider)
-	host.Extensions = []extension.Extension{{Path: "bad-discover", Handlers: map[string][]extension.HandlerFn{
-		codingagent.EventResourcesDiscover: {func(...any) (any, error) {
-			return &extension.ResourcesDiscoverResult{PromptPaths: []string{"file:///a%2Fb"}}, nil
-		}},
-	}}}
-	result := runPrintModeForTest(t, host, printModeOptions{Mode: "text", InitialMessage: "hello", Messages: []string{"again"}})
-	if !errors.Is(result.err, errPrintModeHandled) {
-		t.Fatalf("err = %v, want the handled failure exit", result.err)
-	}
-	if want := invalidFileURLMessage() + "\n"; result.stderr != want {
-		t.Fatalf("stderr = %q, want %q", result.stderr, want)
-	}
-	if calls := provider.CallCount(); calls != 0 {
-		t.Fatalf("provider calls = %d, want 0", calls)
-	}
-}
-
-// agent-session.ts bindExtensions extends the resource loader with what resources_discover returns before print-mode.ts sends its first prompt, and AgentSession.prompt expands a template the extension contributed. Probed with Pi 1.1.0 in print mode: `-p /dp` sends the discovered template's body.
-// mutation-checked: a print-mode command catalog left as it was before session_start's discovery sends "/dp main.go" unexpanded.
-func TestPrintAndJSONModeExpandATemplateDiscoveredAtStartup(t *testing.T) {
-	for _, mode := range []string{"text", "json"} {
-		t.Run(mode, func(t *testing.T) {
-			template := filepath.Join(t.TempDir(), "dp.md")
-			if err := os.WriteFile(template, []byte("---\ndescription: Discovered\n---\nDiscovered body: $ARGUMENTS"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			captured := make(chan []ai.Message, 1)
-			provider := ai.NewFauxProvider(ai.FauxConfig{})
-			provider.SetResponses([]ai.FauxResponseStep{ai.FauxFactoryStep(func(context ai.TranscriptContext, _ ai.StreamOptions, _ *ai.FauxProviderState, _ *ai.Model) (ai.AssistantMessage, error) {
-				captured <- context.Messages()
-				return fauxTextResponse("done").AssistantMessage(), nil
-			})})
-			host := printModeTestHost(t, provider)
-			host.Extensions = []extension.Extension{{Path: "discover", Handlers: map[string][]extension.HandlerFn{
-				codingagent.EventResourcesDiscover: {func(...any) (any, error) {
-					return &extension.ResourcesDiscoverResult{PromptPaths: []string{template}}, nil
-				}},
-			}}}
-			result := runPrintModeForTest(t, host, printModeOptions{Mode: mode, InitialMessage: "/dp main.go"})
-			if result.err != nil {
-				t.Fatalf("run = %v, stderr %q", result.err, result.stderr)
-			}
-			messages := <-captured
-			user, ok := messages[len(messages)-1].(ai.UserMessage)
-			if !ok {
-				t.Fatalf("last provider message = %T", messages[len(messages)-1])
-			}
-			if text := userMessageText(user); text != "Discovered body: main.go" {
-				t.Fatalf("prompt sent = %q, want the discovered template expanded", text)
 			}
 		})
 	}

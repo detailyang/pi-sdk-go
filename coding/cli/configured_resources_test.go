@@ -879,38 +879,6 @@ func TestPigletAmbientScopesFilterPackageScope(t *testing.T) {
 	}
 }
 
-// Project trust alone gates <cwd>/.pig resources, so a cwd whose config directory is the user config root loads its skills as Project skills as Pi does for <home>/.pi (package-manager.ts:2398-2401, 2417, 2453).
-func TestHomeDirectoryProjectConfigDirIsNotSkippedAsUserConfigRoot(t *testing.T) {
-	home := t.TempDir()
-	configRoot := filepath.Join(home, ".pig")
-	agentDir := filepath.Join(configRoot, "agent")
-	t.Setenv("HOME", home)
-	t.Setenv("PIG_HOME", configRoot)
-	skill := filepath.Join(configRoot, "skills", "duplicate")
-	if err := os.MkdirAll(skill, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: duplicate\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	trusted := codingagent.NewSettingsManager(home, agentDir)
-	got := collectSkillInputs(home, agentDir, trusted, Args{}, nil)
-	if len(got) != 1 || !samePath(got[0], skill) {
-		t.Fatalf("trusted skills = %v, want only %s", got, skill)
-	}
-	items, err := collectConfigResourceItems(home, agentDir, trusted)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, item := range items {
-		found = found || item.Scope == "project" && samePath(item.Path, skill)
-	}
-	if !found {
-		t.Fatalf("trusted config items = %+v, want the project skill %s", items, skill)
-	}
-}
-
 func TestDiscoverSkillDirUsesAgentsConvention(t *testing.T) {
 	root := filepath.Join(t.TempDir(), ".agents", "skills")
 	rootMarkdown := filepath.Join(root, "README.md")

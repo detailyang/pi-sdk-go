@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -307,46 +306,6 @@ func assertWiredProbe(t *testing.T, probe wiredProbe) {
 	// runner.ts:958-961: ctx.tools is live, so it reflects setActiveTools called in the same handler.
 	if !slices.Equal(probe.ToolsAfterSetActive, []string{"echo_bridge"}) {
 		t.Errorf("ctx.tools after setActiveTools = %v, want only the active tool", probe.ToolsAfterSetActive)
-	}
-}
-
-func TestExtensionToolContextIsWiredInEveryMode(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary and extensions")
-	}
-	t.Parallel()
-	binary := buildPigBinaryForSignalTest(t)
-	for _, language := range []string{"node", "go"} {
-		for _, mode := range []string{"print", "json", "rpc", "interactive"} {
-			t.Run(language+"/"+mode, func(t *testing.T) {
-				extension := writeWiredExtension(t, language)
-				env, cwd, sessionDir := wiredEnvironment(t)
-				args := []string{"--no-extensions", "--no-skills", "--no-prompt-templates", "--model", "test-faux/faux-1", "--session-dir", sessionDir, "-e", extension}
-				switch mode {
-				case "rpc":
-					process := startRPCProcessAt(t, cwd, env, args...)
-					process.sendJSON(map[string]any{"id": "prompt", "type": "prompt", "message": wiredPrompt})
-					process.await("agent_end", func(r rpcRecord) bool { return r["type"] == "agent_end" })
-					process.closeAndWait("wired probe")
-				case "print", "json":
-					if mode == "print" {
-						args = append(args, "--print")
-					} else {
-						args = append(args, "--mode", "json")
-					}
-					ctx, cancel := context.WithTimeout(t.Context(), testbudget.Wait(t))
-					defer cancel()
-					cmd := exec.CommandContext(ctx, binary, append(args, wiredPrompt)...)
-					cmd.Dir, cmd.Env = cwd, append(os.Environ(), env...)
-					if out, err := cmd.CombinedOutput(); err != nil || strings.Contains(string(out), "Extension error") {
-						t.Fatalf("%s: %v\n%s", mode, err, out)
-					}
-				case "interactive":
-					runWiredInteractive(t, binary, cwd, env, args)
-				}
-				assertWiredProbe(t, readWiredProbe(t, cwd))
-			})
-		}
 	}
 }
 

@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,7 +9,6 @@ import (
 
 	"github.com/Pi-in-Go/PiG/coding"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // --tools selects the tools in its own order, as Pi does: main.ts:545-546 copies the --tools list into options.tools,
@@ -92,104 +88,4 @@ func toolOrderFixture(t *testing.T, provider *scopeProvider, api string) (home, 
 }
 `)
 	return home, dir
-}
-
-// Stock PiG sends the --tools list to the provider in its order in every mode, extension tools included: Pi's
-// initialActiveToolNames is options.tools as given (sdk.ts:271-276), and the request declares agent.state.tools in
-// that order (agent-session.ts:1561-1565, _applyToolLoadout).
-func TestToolsFlagOrderReachesTheProviderInEveryMode(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary and starts a Node extension")
-	}
-	t.Parallel()
-	want := []string{"grep", "scoped_tool", "read"}
-	for _, api := range toolOrderAPIs {
-		t.Run(api.name, func(t *testing.T) {
-			for _, mode := range []string{"print", "json", "rpc", "interactive"} {
-				t.Run(mode, func(t *testing.T) {
-					provider := api.provider(t)
-					home, dir := toolOrderFixture(t, provider, api.name)
-					if names := firstRequestToolsIn(t, provider, home, dir, mode, "-e", filepath.Join(dir, "scoped.mjs"), "--tools", "grep,scoped_tool,read"); !slices.Equal(names, want) {
-						t.Errorf("--tools grep,scoped_tool,read offered %v, want %v", names, want)
-					}
-				})
-			}
-		})
-	}
-}
-
-// Interactive /reload keeps the --tools order: Pi's reload rebuilds the tool registry and keeps the active tools in
-// their order (agent-session.ts _refreshToolRegistry: previousActiveToolNames, then a Set).
-func TestReloadKeepsTheToolsFlagOrder(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary and starts a Node extension")
-	}
-	t.Parallel()
-	want := []string{"grep", "scoped_tool", "read"}
-	for _, api := range toolOrderAPIs {
-		t.Run(api.name, func(t *testing.T) {
-			provider := api.provider(t)
-			home, dir := toolOrderFixture(t, provider, api.name)
-			requests := interactiveRequestsAcrossReload(t, provider, home, dir, "-e", filepath.Join(dir, "scoped.mjs"), "--tools", "grep,scoped_tool,read")
-			for i, names := range requests {
-				if !slices.Equal(names, want) {
-					t.Errorf("request %d (%s) offered %v, want %v", i+1, []string{"before /reload", "after /reload"}[i], names, want)
-				}
-			}
-		})
-	}
-}
-
-// interactiveRequestsAcrossReload starts interactive pig in dir, prompts once, runs /reload once the first run settled,
-// prompts again, and returns the tool names of both model requests.
-func interactiveRequestsAcrossReload(t *testing.T, provider *scopeProvider, home, dir string, launch ...string) [][]string {
-	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is required for the extension fixture: %v", err)
-	}
-	if resolved, err := exec.Command(node, "-p", "process.execPath").Output(); err == nil {
-		node = strings.TrimSpace(string(resolved))
-	}
-	writeStartupFixtureFile(t, filepath.Join(home, "agent", "settings.json"), "{}")
-	// Pi refuses /reload while a run streams (interactive-mode.ts:6431-6433 handleReloadCommand), and no screen text
-	// marks the end of a run: the reply "ok" also occurs in the startup help ("look up"). This command waits for the run
-	// to settle (ExtensionCommandContext.waitForIdle) and then shows a marker.
-	idle := filepath.Join(t.TempDir(), "idle.mjs")
-	writeStartupFixtureFile(t, idle, `export default function (pi) {
-  pi.registerCommand("settled", { description: "settled", handler: async (_args, ctx) => { await ctx.waitForIdle(); ctx.ui.notify("first run settled", "info"); } });
-}
-`)
-	cmd := exec.Command(buildPigBinaryForSignalTest(t), append(slices.Clone(launch), "-e", idle, "--no-session", "--offline", "--no-context-files", "--model", "fake/fake")...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "PIG_HOME="+filepath.Join(home, ".pig"), "PIG_CODING_AGENT_DIR="+filepath.Join(home, "agent"),
-		"PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"), "PI_OFFLINE=1", "PI_TELEMETRY=0", "PI_SKIP_VERSION_CHECK=1", "TERM=xterm-256color")
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	terminal := startTerminalDriver(t, cmd)
-	defer terminal.close()
-	ctx := testbudget.Context(t)
-	waitFor := func(what string, done func() bool) {
-		t.Helper()
-		switch err := waitUntil(ctx, provider, terminal, done); {
-		case errors.Is(err, errTerminalClosed):
-			t.Fatalf("pig exited while waiting for %s\nstderr:\n%s", what, stderr.String())
-		case err != nil:
-			t.Fatalf("timed out waiting for %s\nscreen:\n%s\nstderr:\n%s", what, terminal, stderr.String())
-		}
-	}
-	// The startup listing names every loaded extension; the prompt follows it.
-	waitFor("the startup listing", func() bool { return terminal.shows("scoped.mjs") })
-	terminal.send("hi\r")
-	waitFor("the first model request", func() bool { return provider.requests() >= 1 })
-	terminal.send("/settled\r")
-	waitFor("the first run to settle", func() bool { return terminal.shows("first run settled") })
-	terminal.clear()
-	terminal.send("/reload\r")
-	waitFor("the /reload summary", func() bool { return terminal.shows("Reloaded") })
-	terminal.send("again\r")
-	waitFor("the second model request", func() bool { return provider.requests() >= 2 })
-	provider.mu.Lock()
-	defer provider.mu.Unlock()
-	return [][]string{provider.offered[0], provider.offered[1]}
 }

@@ -2,13 +2,11 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -87,50 +85,6 @@ func requireUpstreamExtensionFailure(t *testing.T, run startupRun, wantErrors ..
 	}
 }
 
-// Pinned Pi 0.87.1, probed against upstream source, exits 1 when an
-// auto-discovered extension fails to register, when a -e path
-// does not exist, and when a -e directory is not an extension, printing
-// `Error: Failed to load extension "<path>": ...` lines and the -ne hint.
-// `-ne` skips discovered extensions but still loads -e paths. PiG used to warn
-// and continue in all three cases.
-func TestStartupExtensionLoadFailureMatchesUpstream(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Fatalf("node is required for the extension fixture: %v", err)
-	}
-	home := t.TempDir()
-	agentDir := filepath.Join(home, "agent")
-	cwd := filepath.Join(home, "cwd")
-	broken := filepath.Join(agentDir, "extensions", "brokendir")
-	emptyDir := filepath.Join(home, "emptydir")
-	for _, dir := range []string{cwd, broken, emptyDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeStartupFixtureFile(t, filepath.Join(broken, "index.js"), "export default function () { throw new Error(\"register boom\"); }\n")
-	missing := filepath.Join(home, "nope.ts")
-	binary := buildPigBinaryForSignalTest(t)
-	const commands = `{"id":"commands","type":"get_commands"}` + "\n"
-
-	// Like upstream auto-discovery, the error names the discovered entry file.
-	brokenError := `Error: Failed to load extension "` + filepath.Join(broken, "index.js") + `": Failed to load extension: `
-	requireUpstreamExtensionFailure(t, runPigStartup(t, binary, home, agentDir, cwd, commands, "--mode", "rpc"), brokenError)
-	requireUpstreamExtensionFailure(t, runPigStartup(t, binary, home, agentDir, cwd, "", "-p", "hello"), brokenError)
-
-	recovered := runPigStartup(t, binary, home, agentDir, cwd, commands, "--mode", "rpc", "-ne")
-	if recovered.err != nil || !strings.Contains(recovered.stdout, `"id":"commands"`) || strings.Contains(recovered.stderr, "Failed to load extension") {
-		t.Fatalf("-ne startup: err=%v\nstdout:\n%s\nstderr:\n%s", recovered.err, recovered.stdout, recovered.stderr)
-	}
-
-	missingRun := runPigStartup(t, binary, home, agentDir, cwd, commands, "--mode", "rpc", "-ne", "-e", missing)
-	requireUpstreamExtensionFailure(t, missingRun, `Error: Failed to load extension "`+missing+`": Extension path does not exist: `+missing)
-	if strings.Contains(missingRun.stderr, broken) {
-		t.Fatalf("-ne loaded a discovered extension:\n%s", missingRun.stderr)
-	}
-	requireUpstreamExtensionFailure(t, runPigStartup(t, binary, home, agentDir, cwd, commands, "--mode", "rpc", "-ne", "-e", emptyDir),
-		`Error: Failed to load extension "`+emptyDir+`": Failed to load extension: `)
-}
-
 // Upstream discovers <dir>/index.js as the extension path and names that file
 // in load errors. PiG loads the directory but reports the discovered file.
 func TestAutoDiscoveredIndexExtensionReportsEntryFile(t *testing.T) {
@@ -149,102 +103,6 @@ func TestAutoDiscoveredIndexExtensionReportsEntryFile(t *testing.T) {
 	want := `Failed to load extension "` + entry + `": Failed to load extension: `
 	if len(diagnostics) != 1 || !strings.HasPrefix(diagnostics[0].Message, want) {
 		t.Fatalf("diagnostics = %#v, want prefix %q", diagnostics, want)
-	}
-}
-
-// A broken -e extension in a project that needs a trust decision is loaded by
-// the pre-trust pass. Upstream loadFinalExtensionSet does not retry a failed
-// preload and reports its error once; PiG used to load it again and print the
-// failure twice, from two processes.
-func TestStartupReportsFailedPreTrustExtensionOnce(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Fatalf("node is required for the extension fixture: %v", err)
-	}
-	home := t.TempDir()
-	agentDir := filepath.Join(home, "agent")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	project := trustProjectFixture(t)
-	marker := filepath.Join(home, "loads")
-	broken := filepath.Join(home, "broken.mjs")
-	writeStartupFixtureFile(t, broken, "import {appendFileSync} from \"node:fs\";\nexport default function () { appendFileSync("+strconv.Quote(marker)+", \"load\\n\"); throw new Error(\"register boom\"); }\n")
-	binary := buildPigBinaryForSignalTest(t)
-	run := runPigStartup(t, binary, home, agentDir, project, "", "-e", broken, "-p", "hello")
-	requireUpstreamExtensionFailure(t, run, `Error: Failed to load extension "`+broken+`": Failed to load extension: `)
-	if count := strings.Count(run.stderr, "Failed to load extension \""+broken+"\""); count != 1 {
-		t.Fatalf("failure printed %d times, want once:\n%s", count, run.stderr)
-	}
-	loads, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count := strings.Count(string(loads), "load\n"); count != 1 {
-		t.Fatalf("broken extension loaded %d times, want once", count)
-	}
-}
-
-// Pinned Pi 0.87.1, probed against upstream source, loads two copies of one
-// extension from two Packages side by side: their
-// commands become ask:1 and ask:2 and every other extension loads. When both
-// copies register the same tool, startup exits 1 with
-// `Failed to load extension "<second path>": Tool "ask_user" conflicts with
-// <first path>` and the -ne hint.
-func TestStartupDuplicateExtensionCopiesMatchUpstream(t *testing.T) {
-	t.Parallel()
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Fatalf("node is required for the extension fixture: %v", err)
-	}
-	binary := buildPigBinaryForSignalTest(t)
-	const command = `pi.registerCommand("ask", { description: "ask", handler: async () => {} });`
-	const tool = `pi.registerTool({ name: "ask_user", label: "Ask", description: "ask", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [{ type: "text", text: "ok" }] }) });`
-	for _, withTool := range []bool{false, true} {
-		home := t.TempDir()
-		agentDir := filepath.Join(home, "agent")
-		cwd := filepath.Join(home, "cwd")
-		if err := os.MkdirAll(cwd, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		body := command
-		if withTool {
-			body += " " + tool
-		}
-		var packages, extensions []string
-		for _, name := range []string{"one", "two"} {
-			pkg := filepath.Join(home, "ask-"+name)
-			writeStartupFixtureFile(t, filepath.Join(pkg, "package.json"), `{"name":"ask","pi":{"extensions":["extensions/ask.mjs"]}}`)
-			writeStartupFixtureFile(t, filepath.Join(pkg, "extensions", "ask.mjs"), "export default function (pi) { "+body+" }\n")
-			packages = append(packages, pkg)
-			extensions = append(extensions, filepath.Join(pkg, "extensions", "ask.mjs"))
-		}
-		other := filepath.Join(home, "other", "other.mjs")
-		writeStartupFixtureFile(t, other, "export default function (pi) { pi.registerCommand(\"other\", { description: \"other\", handler: async () => {} }); }\n")
-		settings, err := json.Marshal(map[string]any{"packages": packages, "extensions": []string{other}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeStartupFixtureFile(t, filepath.Join(agentDir, "settings.json"), string(settings))
-
-		run := runRPCStartup(t, binary, home, agentDir, cwd)
-		if withTool {
-			var exitErr *exec.ExitError
-			if !errors.As(run.err, &exitErr) || exitErr.ExitCode() != 1 {
-				t.Fatalf("tool conflict startup error = %v, want exit 1\nstderr:\n%s", run.err, run.stderr)
-			}
-			want := `Error: Failed to load extension "` + extensions[1] + `": Tool "ask_user" conflicts with ` + extensions[0]
-			if !strings.Contains(run.stderr, want) || !strings.Contains(run.stderr, `Hint: Start without extensions using "pig -ne".`) {
-				t.Fatalf("stderr lacks %q and the hint:\n%s", want, run.stderr)
-			}
-			continue
-		}
-		if run.err != nil {
-			t.Fatalf("duplicate copies startup: %v\nstderr:\n%s", run.err, run.stderr)
-		}
-		for _, want := range []string{"ask:1", "ask:2", "other"} {
-			if !slices.Contains(run.commands, want) {
-				t.Fatalf("RPC commands %v lack %q\nstderr:\n%s", run.commands, want, run.stderr)
-			}
-		}
 	}
 }
 

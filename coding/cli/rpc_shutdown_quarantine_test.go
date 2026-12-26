@@ -5,7 +5,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -133,44 +132,4 @@ func withoutReady(out []rpcRecord) []rpcRecord {
 		}
 	}
 	return kept
-}
-
-// The Pi legs and the pig legs below run the same commands: only the process layout differs, and the observable output must not.
-func TestRPCInputEndQuarantinedNodeCommandComparedWithPi(t *testing.T) {
-	response := handledPromptResponse("c")
-	for _, row := range []struct {
-		name     string
-		commands []string
-		want     []rpcRecord
-		report   []string
-		why      string
-	}{
-		// Pi: a session change keeps the loop alive, so the response is written before the loop drains, in whichever extension the command runs. This is the N5 shape through crash-recovery quarantine.
-		{"newSession", []string{"/qns"}, []rpcRecord{rpcShutdownStartedNotify, response}, nil, "the response of a command that awaits ctx.newSession() in another Node process"},
-		// Pi: a pending dialog is not resolved by stdin EOF and does not keep the loop alive, so the process exits 0 after the request.
-		{"dialog", []string{"/qask"}, []rpcRecord{{"type": "extension_ui_request", "method": "select", "title": "QAsk", "options": []any{"yes"}}}, nil, "only the select request"},
-		// Pi: a Promise that nothing settles and that keeps no handle alive lets the loop drain: exit 0 with no response.
-		{"never settles", []string{"/qhang"}, nil, nil, "no output"},
-		// Pi: a child process keeps the loop alive until the command answers.
-		{"child process", []string{"/qexec"}, []rpcRecord{response}, nil, "the response of a command that awaits a child process"},
-		// Pi runs both commands in one loop, which the session change keeps alive, so the second response is written. Under pig the quarantined process can report its loop drained with only the first command before it reads the second; that report must not cover the second command.
-		{"never settles, then newSession", []string{"/qhang", "/qns"}, []rpcRecord{rpcShutdownStartedNotify, handledPromptResponse("c1")}, nil, "the response of the second command, which awaits ctx.newSession()"},
-		// Pi: neither command keeps the loop alive, so it drains and exits 0. Under pig the quarantined process must report its loop drained again for the command it read after its first report.
-		{"never settles twice", []string{"/qhang", "/qhang"}, nil, nil, "no output"},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			for _, impl := range rpcShutdownImplementations {
-				t.Run(impl.name, func(t *testing.T) {
-					out, _ := runQuarantinedCommand(t, impl.start, impl.name == "pig", row.commands...)
-					out = withoutReady(out)
-					if len(out) == 0 && len(row.want) == 0 {
-						return
-					}
-					if !reflect.DeepEqual(out, row.want) {
-						t.Fatalf("stdout = %v, want %s: %v", out, row.why, row.want)
-					}
-				})
-			}
-		})
-	}
 }

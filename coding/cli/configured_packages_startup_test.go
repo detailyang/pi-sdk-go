@@ -233,58 +233,6 @@ func runRPCStartup(t *testing.T, binary, home, agentDir, cwd string, args ...str
 	return result
 }
 
-// Pinned Pi 0.87.1, probed against upstream source, exits 1 in RPC and print
-// mode when a configured Package extension fails to
-// load, printing `Error: Failed to load extension "<path>": Failed to load
-// extension: <message>` and `Hint: Start without extensions using "pi -ne".`;
-// with -ne it starts. PiG used to abort with a Package validation error even
-// under -ne, which made the hint's recovery impossible.
-func TestRPCStartupConfiguredPackageExtensionFailureMatchesUpstream(t *testing.T) {
-	home := t.TempDir()
-	agentDir := filepath.Join(home, "agent")
-	cwd := filepath.Join(home, "cwd")
-	for _, dir := range []string{agentDir, cwd} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f := writeStartupPackages(t, filepath.Join(home, "packages"), false)
-	settings, err := json.Marshal(map[string]any{"packages": []string{f.mixed, f.healthy}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeStartupFixtureFile(t, filepath.Join(agentDir, "settings.json"), string(settings))
-	binary := buildPigBinaryForSignalTest(t)
-
-	failed := runRPCStartup(t, binary, home, agentDir, cwd)
-	var exitErr *exec.ExitError
-	if !errors.As(failed.err, &exitErr) || exitErr.ExitCode() != 1 {
-		t.Fatalf("RPC startup error = %v, want exit status 1\nstderr:\n%s", failed.err, failed.stderr)
-	}
-	wantError := fmt.Sprintf(`Error: Failed to load extension "%s": Failed to load extension: `, f.badExtension)
-	wantHint := `Hint: Start without extensions using "pig -ne".`
-	lines := strings.Split(strings.TrimSpace(failed.stderr), "\n")
-	if len(lines) < 2 || !strings.HasPrefix(lines[len(lines)-2], wantError) || lines[len(lines)-1] != wantHint {
-		t.Fatalf("stderr does not end with the upstream extension failure and hint:\n%s", failed.stderr)
-	}
-	if strings.Contains(failed.stderr, "bad factory executed") || len(failed.commands) != 0 {
-		t.Fatalf("startup continued past the failure: commands %v\nstderr:\n%s", failed.commands, failed.stderr)
-	}
-
-	recovered := runRPCStartup(t, binary, home, agentDir, cwd, "-ne")
-	if recovered.err != nil {
-		t.Fatalf("RPC startup with -ne: %v\nstderr:\n%s", recovered.err, recovered.stderr)
-	}
-	if strings.Contains(recovered.stderr, "Failed to load extension") {
-		t.Fatalf("-ne startup reported an extension it does not load:\n%s", recovered.stderr)
-	}
-	for _, want := range []string{"mixed-prompt", "healthy-prompt", "skill:healthy-skill"} {
-		if !slices.Contains(recovered.commands, want) {
-			t.Fatalf("RPC commands %v lack %q\nstderr:\n%s", recovered.commands, want, recovered.stderr)
-		}
-	}
-}
-
 // Reload collects Package extensions without startup validation; an
 // unresolvable one must reach the host as a load failure beside its healthy
 // siblings instead of being dropped silently.

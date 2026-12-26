@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
@@ -45,73 +44,6 @@ func BenchmarkCollectAncestorSkillInputs(b *testing.B) {
 					b.Fatalf("skill inputs = %v", got)
 				}
 			}
-		})
-	}
-}
-
-// Pi package-manager.ts:448-480,2397-2401 walks ancestor skills only inside
-// the nearest Git root and only after trust. resource-loader.ts:468-470
-// appends --skill paths after that resolved set; skills.ts:425-454 is first-wins.
-func TestRPCAncestorSkillTrustAndPrecedence(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	repo := filepath.Join(root, "repo")
-	cwd := filepath.Join(repo, "nested")
-	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// A worktree's .git is a file, not a directory.
-	if err := os.WriteFile(filepath.Join(repo, ".git"), []byte("gitdir: unused\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	skill := func(base, name, description string) string {
-		t.Helper()
-		dir := makeSkillDir(t, base, name)
-		data := "---\nname: " + name + "\ndescription: " + description + "\n---\n"
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return dir
-	}
-	skill(filepath.Join(root, ".agents", "skills"), "outside", "outside Git root")
-	skill(filepath.Join(repo, ".agents", "skills"), "shared", "ancestor")
-	cli := skill(t.TempDir(), "shared", "explicit")
-	for _, tt := range []struct {
-		name  string
-		flags []string
-		want  string
-	}{
-		{"undecided", nil, "explicit"},
-		{"approved", []string{"--approve"}, "ancestor"},
-		{"denied", []string{"--no-approve"}, "explicit"},
-		{"no-skills", []string{"--approve", "--no-skills"}, "explicit"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			home := t.TempDir()
-			p := startRPCProcessAt(t, cwd, []string{
-				"HOME=" + home, "USERPROFILE=" + home, "PIG_HOME=" + home,
-				"PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent"), "PIG_TEST_FAUX=1", "PIG_OFFLINE=1",
-			}, append([]string{"--no-session", "--no-extensions", "--skill", cli}, tt.flags...)...)
-			p.send(`{"id":"skills","type":"get_commands"}`)
-			p.await("ancestor skill catalog", func(record rpcRecord) bool {
-				if record["type"] != "response" || record["id"] != "skills" {
-					return false
-				}
-				data, _ := record["data"].(map[string]any)
-				commands, _ := data["commands"].([]any)
-				var got []string
-				for _, value := range commands {
-					command, _ := value.(map[string]any)
-					if command["source"] == "skill" {
-						got = append(got, command["name"].(string)+":"+command["description"].(string))
-					}
-				}
-				if !slices.Equal(got, []string{"skill:shared:" + tt.want}) {
-					t.Fatalf("skill catalog = %v; want shared:%s", got, tt.want)
-				}
-				return true
-			})
-			p.closeAndWait("ancestor skill probe")
 		})
 	}
 }

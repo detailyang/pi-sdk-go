@@ -4,75 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 )
-
-// TestRPCCustomModelIDKeepsTheProvidersLimitsCostAndCompat is the caller side of TestStartupCustomModelIDIsACopyOfTheProvidersModel: a pig
-// process started with `--model <models.json provider>/<unknown id>` reports the copied model in get_state, sends a request shaped by its
-// compat flags and output limit, and prices the turn with its rates. The copied model sends `max_tokens` (not `max_completion_tokens`) with
-// the copied model's maxTokens (3000) and system role; a model with no limits or compat sent a one-token limit in `max_completion_tokens`.
-func TestRPCCustomModelIDKeepsTheProvidersLimitsCostAndCompat(t *testing.T) {
-	serverURL, requests := customModelCompletionsServer(t)
-	config := `{"providers":{"configured":{"baseUrl":"` + serverURL + `/v1","apiKey":"unused","api":"openai-completions","models":[` +
-		`{"id":"configured-1","name":"Configured One","reasoning":true,"input":["text","image"],"contextWindow":48000,"maxTokens":3000,` +
-		`"cost":{"input":3,"output":4,"cacheRead":0.3,"cacheWrite":0.4},"compat":{"supportsDeveloperRole":false,"maxTokensField":"max_tokens"}}]}}}`
-	p := startRPCProcessAt(t, t.TempDir(), customModelHomeEnv(t, config), "--no-session", "--model", "configured/nosuch")
-
-	p.send(`{"id":"state","type":"get_state"}`)
-	p.await("state of the custom model", func(record rpcRecord) bool {
-		if record["type"] != "response" || record["id"] != "state" {
-			return false
-		}
-		data, _ := record["data"].(map[string]any)
-		model, _ := data["model"].(map[string]any)
-		got, err := json.Marshal(map[string]any{"id": model["id"], "name": model["name"], "provider": model["provider"], "contextWindow": model["contextWindow"],
-			"maxTokens": model["maxTokens"], "cost": model["cost"], "input": model["input"], "compat": model["compat"], "reasoning": model["reasoning"]})
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := `{"compat":{"maxTokensField":"max_tokens","supportsDeveloperRole":false},"contextWindow":48000,"cost":{"cacheRead":0.3,"cacheWrite":0.4,"input":3,"output":4},` +
-			`"id":"nosuch","input":["text","image"],"maxTokens":3000,"name":"nosuch","provider":"configured","reasoning":true}`
-		if string(got) != want {
-			t.Fatalf("get_state model of configured/nosuch:\n got %s\nwant %s", got, want)
-		}
-		return true
-	})
-
-	p.send(`{"id":"prompt","type":"prompt","message":"hello"}`)
-	p.await("the turn's assistant message", func(record rpcRecord) bool {
-		message, _ := record["message"].(map[string]any)
-		if record["type"] != "message_end" || message["role"] != "assistant" {
-			return false
-		}
-		usage, _ := message["usage"].(map[string]any)
-		cost, _ := usage["cost"].(map[string]any)
-		// 1000 input tokens at 3 and 500 output tokens at 4 per million.
-		for member, want := range map[string]float64{"input": 0.003, "output": 0.002, "total": 0.005} {
-			if got, ok := cost[member].(float64); !ok || math.Abs(got-want) > 1e-12 {
-				t.Fatalf("usage.cost.%s = %v, want %v (usage %v)", member, cost[member], want, usage)
-			}
-		}
-		return true
-	})
-	p.closeAndWait("after the turn")
-
-	select {
-	case body := <-requests:
-		messages, _ := body["messages"].([]any)
-		first, _ := messages[0].(map[string]any)
-		if body["model"] != "nosuch" || body["max_tokens"] != float64(3000) || body["max_completion_tokens"] != nil || first["role"] != "system" {
-			t.Fatalf("request: model %v, max_tokens %v, max_completion_tokens %v, first message role %v; want nosuch, 3000, absent, system",
-				body["model"], body["max_tokens"], body["max_completion_tokens"], first["role"])
-		}
-	default:
-		t.Fatal("the provider received no request")
-	}
-}
 
 // customModelCompletionsServer is an openai-completions endpoint that answers every request with one priced turn (1000 input and 500 output
 // tokens). It returns its URL and the bodies of the requests it received.

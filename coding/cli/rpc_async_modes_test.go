@@ -4,11 +4,7 @@ package cli
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -16,97 +12,6 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
-
-func startAsyncModesRPC(t *testing.T) *rpcProcess {
-	t.Helper()
-	home := t.TempDir()
-	return startRPCProcess(t, []string{"PIG_HOME=" + home, "PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent")}, "--no-session")
-}
-
-// TestRPCAbortBashAnswersWhileTheBashCommandIsInFlight covers handleCommand's
-// bash and abort_bash (rpc-mode.ts:401, handleInputLine:763): input lines are
-// handled concurrently, so abort_bash is read and answered while the bash
-// command still awaits its child, and the bash response follows with the
-// cancelled result. The child announces itself through a FIFO, so abort_bash is
-// sent only once bash is provably running.
-func TestRPCAbortBashAnswersWhileTheBashCommandIsInFlight(t *testing.T) {
-	p := startAsyncModesRPC(t)
-	fifo := filepath.Join(t.TempDir(), "started")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	p.sendJSON(map[string]any{"id": "b", "type": "bash", "command": "echo ready > '" + fifo + "'; sleep 30"})
-	started := make(chan error, 1)
-	go func() {
-		f, err := os.Open(fifo) // blocks until the shell opens it for writing
-		if err == nil {
-			_, err = f.Read(make([]byte, 1))
-			_ = f.Close()
-		}
-		started <- err
-	}()
-	select {
-	case err := <-started:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(testbudget.Wait(t)):
-		t.Fatalf("the bash command never started\n%s", p.stderr.String())
-	}
-	p.sendJSON(map[string]any{"id": "a", "type": "abort_bash"})
-	var order []string
-	var bashData map[string]any
-	p.await("the abort_bash and bash responses", func(record rpcRecord) bool {
-		id, _ := record["id"].(string)
-		if record["type"] != "response" || (id != "a" && id != "b") {
-			return false
-		}
-		if record["success"] != true {
-			t.Fatalf("response %s failed: %v", id, record)
-		}
-		order = append(order, id)
-		if id == "b" {
-			bashData, _ = record["data"].(map[string]any)
-		}
-		return len(order) == 2
-	})
-	if strings.Join(order, ",") != "a,b" {
-		t.Errorf("responses arrived as %v, want abort_bash before the bash it aborts", order)
-	}
-	if bashData["cancelled"] != true {
-		t.Errorf("bash data = %v, want cancelled", bashData)
-	}
-}
-
-// TestRPCParseErrorAndRejectedHandlerAnswerInOrderAndTheLoopContinues covers
-// handleInputLine (rpc-mode.ts:763-811): a line that is not JSON answers a
-// parse error without id, a command whose handler throws answers an error with
-// its id and type, and every later line is still handled, the responses in the
-// order of the lines.
-func TestRPCParseErrorAndRejectedHandlerAnswerInOrderAndTheLoopContinues(t *testing.T) {
-	p := startAsyncModesRPC(t)
-	p.send(`{not json`)
-	p.sendJSON(map[string]any{"id": "p", "type": "prompt", "message": 5}) // message.startsWith throws in Pi
-	p.sendJSON(map[string]any{"id": "s", "type": "get_state"})
-	var got []rpcRecord
-	p.await("the three responses", func(record rpcRecord) bool {
-		if record["type"] != "response" {
-			return false
-		}
-		got = append(got, record)
-		return len(got) == 3
-	})
-	parse, rejected, state := got[0], got[1], got[2]
-	if _, hasID := parse["id"]; hasID || parse["command"] != "parse" || parse["success"] != false || !strings.HasPrefix(parse["error"].(string), "Failed to parse command: ") {
-		t.Errorf("first response = %v, want the id-less parse error", parse)
-	}
-	if rejected["id"] != "p" || rejected["command"] != "prompt" || rejected["success"] != false || !strings.Contains(rejected["error"].(string), "startsWith") {
-		t.Errorf("second response = %v, want the prompt error carrying its id", rejected)
-	}
-	if state["id"] != "s" || state["success"] != true {
-		t.Errorf("third response = %v, want get_state to succeed after both failures", state)
-	}
-}
 
 // TestRPCAgentSubscriberWaitsForStdoutBackpressureOnEveryEvent covers
 // agent.subscribe(async () => await waitForRawStdoutBackpressure()) (rpc-mode.ts:361-363):

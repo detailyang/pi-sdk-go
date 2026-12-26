@@ -84,35 +84,3 @@ func (t settingsEditTool) Execute(context.Context, string, json.RawMessage, agen
 	t.edit()
 	return agent.AgentToolResult{Content: []ai.ToolResultMessageContent{ai.TextContent{Text: "edited"}}}, nil
 }
-
-// Print and JSON mode bind the Session to the extension host as rebindSession does, and report the Session's replicated state changes to it from then on.
-func TestPrintModeReportsSessionStateChangesToTheExtensionHost(t *testing.T) {
-	for _, mode := range []string{"text", "json"} {
-		t.Run(mode, func(t *testing.T) {
-			provider := ai.NewFauxProvider(ai.FauxConfig{})
-			provider.SetResponses(fauxSteps(
-				ai.FauxResponse{Content: []ai.FauxContentBlock{ai.FauxToolCall("settings_edit_tool", map[string]any{}, &ai.FauxToolCallOptions{ID: "edit-1"})}, StopReason: "toolUse"},
-				fauxTextResponse("done"),
-			))
-			host := printModeTestHost(t, provider)
-			host.Bridge = subprocess.NewUIBridge(func() {})
-			var reports atomic.Int64
-			host.Bridge.OnHostStateChanged = func() { reports.Add(1) }
-			var reportedByTheEdit atomic.Bool
-			host.Session.ExtraTools = []agent.AgentTool{settingsEditTool{edit: func() {
-				before := reports.Load()
-				if err := host.Services.SettingsManager().SetEditorPaddingX(2); err != nil {
-					t.Error(err)
-				}
-				reportedByTheEdit.Store(reports.Load() > before)
-			}}}
-			result := runPrintModeForTest(t, host, printModeOptions{Mode: mode, InitialMessage: "edit the settings"})
-			if result.err != nil || result.stderr != "" {
-				t.Fatalf("run = %v, stderr %q", result.err, result.stderr)
-			}
-			if !reportedByTheEdit.Load() {
-				t.Fatal("the settings edit was not reported to the extension host")
-			}
-		})
-	}
-}

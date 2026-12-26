@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,23 +19,6 @@ type startOnceRPC struct {
 	p    *rpcProcess
 	log  string
 	seen []rpcRecord
-}
-
-// startOnceRPCStart is Pi's startRpc: it starts RPC mode and returns once startup has written everything (a command's response follows the records startup wrote).
-func startOnceRPCStart(t *testing.T) *startOnceRPC {
-	t.Helper()
-	fixture, err := filepath.Abs(filepath.Join("testdata", "session-start-once.mjs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := t.TempDir()
-	c := &startOnceRPC{t: t, log: filepath.Join(t.TempDir(), "starts.log")}
-	c.p = startRPCProcessAt(t, t.TempDir(), []string{
-		"PIG_HOME=" + home, "PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent"),
-		"PIG_TEST_FAUX=1", "PIG_TEST_FAUX_SCENARIO=parity-basic", "PIG_TEST_START_LOG=" + c.log,
-	}, "--model", "test-faux/faux-1", "-e", fixture)
-	c.send(map[string]any{"type": "get_state"})
-	return c
 }
 
 // send is Pi's send: it sends the command with an id, waits for its response and expects success. Every record read on the way is kept.
@@ -127,59 +109,4 @@ func (c *startOnceRPC) expectOneStart(command map[string]any, reason string) {
 	if !slices.Equal(streamed, []string{marker}) {
 		c.t.Fatalf("%v streamed %q for the entry its session_start appended, want [%q]\n%s", command["type"], streamed, marker, c.p.stderr.String())
 	}
-}
-
-func TestRPCStreamsEntriesAppendedByTheStartupSessionStartUpstream(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and an extension process")
-	}
-	t.Parallel()
-	c := startOnceRPCStart(t)
-	if got := c.starts(); !slices.Equal(got, []string{"startup:0"}) {
-		t.Fatalf("starts = %q, want [startup:0]", got)
-	}
-	if got := c.streamedStartEntries(); !slices.Equal(got, []string{"startup:0"}) {
-		t.Fatalf("streamed start entries = %q, want [startup:0]", got)
-	}
-}
-
-func TestRPCNewSessionRunsSessionStartOnceUpstream(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and an extension process")
-	}
-	t.Parallel()
-	c := startOnceRPCStart(t)
-	c.expectOneStart(map[string]any{"type": "new_session"}, "new")
-}
-
-func TestRPCSwitchSessionRunsSessionStartOnceUpstream(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and an extension process")
-	}
-	t.Parallel()
-	c := startOnceRPCStart(t)
-	c.promptOnce()
-	sessionPath := c.sessionFile()
-	c.send(map[string]any{"type": "new_session"})
-	c.expectOneStart(map[string]any{"type": "switch_session", "sessionPath": sessionPath}, "resume")
-}
-
-func TestRPCForkRunsSessionStartOnceUpstream(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and an extension process")
-	}
-	t.Parallel()
-	c := startOnceRPCStart(t)
-	entryID := c.promptOnce()
-	c.expectOneStart(map[string]any{"type": "fork", "entryId": entryID}, "fork")
-}
-
-func TestRPCCloneRunsSessionStartOnceUpstream(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts the pig binary and an extension process")
-	}
-	t.Parallel()
-	c := startOnceRPCStart(t)
-	c.promptOnce()
-	c.expectOneStart(map[string]any{"type": "clone"}, "fork")
 }

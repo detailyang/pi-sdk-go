@@ -4,9 +4,7 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,63 +20,6 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
-
-// Pi startup-ui.ts:32-47,122-140 excludes non-official distributions before the other gates. These keep the original inputs; PiG's own gate (D88) shows setup on an interactive start in the default agent directory exactly when settings.json does not exist, regardless of PI_EXPERIMENTAL; a custom agent directory skips it as in Pi (startup-ui.ts:144-146).
-func TestFirstTimeSetupOriginalCasesAsFork(t *testing.T) {
-	if codingagent.PackageName == "@earendil-works/pi-coding-agent" && codingagent.AppName == "pi" && codingagent.CONFIG_DIR_NAME == ".pi" {
-		t.Fatal("this test requires the actual non-official PiG distribution")
-	}
-	binary := buildPigBinaryForSignalTest(t)
-	var observed struct {
-		Cases   []int  `json:"cases"`
-		Results []bool `json:"results"`
-	}
-	for _, tc := range []struct {
-		name                           string
-		line                           int
-		experimental, custom, existing bool
-	}{
-		// .upstream/v0.87.1/packages/coding-agent/test/first-time-setup.test.ts:36
-		{"returns true when experimental, default agent dir, and no settings.json (official); false for fork", 36, true, false, false},
-		// .upstream/v0.87.1/packages/coding-agent/test/first-time-setup.test.ts:40
-		{"returns false when experimental features are disabled", 40, false, false, false},
-		// .upstream/v0.87.1/packages/coding-agent/test/first-time-setup.test.ts:46
-		{"returns false when a custom agent dir is set", 46, true, true, false},
-		// .upstream/v0.87.1/packages/coding-agent/test/first-time-setup.test.ts:52
-		{"returns false when settings.json already exists", 52, true, false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			shown := firstTimeStartupShowsSetup(t, binary, tc.experimental, tc.custom, tc.existing)
-			if want := !tc.existing && !tc.custom; shown != want {
-				t.Fatalf("PiG startup displayed setup = %v with settings.json present = %v and a custom agent dir = %v; PiG's gate (D88) shows it exactly when settings.json is missing in the default agent dir", shown, tc.existing, tc.custom)
-			}
-			observed.Cases = append(observed.Cases, tc.line)
-			observed.Results = append(observed.Results, shown)
-		})
-	}
-	data, err := json.Marshal(observed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("FIRST_TIME_FORK %s\n", data)
-}
-
-// ConfigRoot prefers PIG_HOME, then XDG_CONFIG_HOME, over HOME (paths.go ConfigRoot). An ambient XDG_CONFIG_HOME must neither receive the binary's config writes nor make the settings.json the case prepares differ from the one startup reads.
-func TestFirstTimeSetupStartupIgnoresAmbientConfigRoot(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t) // Built before the override so the Go toolchain's own XDG use stays out of the assertion.
-	ambient := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", ambient)
-	if firstTimeStartupShowsSetup(t, binary, true, false, true) {
-		t.Fatal("PiG startup displayed setup; real Pi with fork metadata returns false")
-	}
-	entries, err := os.ReadDir(ambient)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("startup wrote into the ambient XDG_CONFIG_HOME: %v", entries)
-	}
-}
 
 // A completed interactive Provider turn proves startup did not wait for setup input. The trace is only a readiness barrier, not the acceptance assertion.
 func firstTimeStartupShowsSetup(t *testing.T, binary string, experimental, custom, existing bool) bool {

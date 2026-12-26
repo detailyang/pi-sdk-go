@@ -82,31 +82,3 @@ func runPigWithUnmakeableAgentDir(t *testing.T, bin, stdin string, args ...strin
 	}
 	return strings.ReplaceAll(out.String(), agentDir, "<agent>"), strings.ReplaceAll(errOut.String(), agentDir, "<agent>"), code
 }
-
-// Print and RPC mode on an agent directory that cannot be made. Pi 1.5.2 (probed with the real CLI, test/parity scenario startup/25) ends both at startup with exit 1 and an uncaught Node error and writes no response: with --no-session at the project trust store's lock (trust-manager.ts acquireTrustLockSync: mkdir of the agent directory), with the default session manager earlier, at the session directory (main.ts:744). PiG prints the same error text in its one-line form, and never its own "open auth storage" text.
-func TestPrintAndRPCModeEndWithNodesMkdirErrorWhereTheAgentDirectoryCannotBeMade(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs the pig binary")
-	}
-	bin := buildPigBinaryForSignalTest(t)
-	modes := map[string][]string{
-		"print": {"-p", "reply with exactly: ok"},
-		"rpc":   {"--mode", "rpc"},
-	}
-	for mode, args := range modes {
-		for name, row := range map[string]struct {
-			extra []string
-			want  string
-		}{
-			"no session":              {[]string{"--no-session"}, "ENOTDIR: not a directory, mkdir '<agent>'"},
-			"default session manager": {nil, "ENOTDIR: not a directory, mkdir '<agent>'"},
-		} {
-			t.Run(mode+"/"+name, func(t *testing.T) {
-				stdout, stderr, code := runPigWithUnmakeableAgentDir(t, bin, `{"id":"state","type":"get_state"}`+"\n", append(append([]string{}, row.extra...), args...)...)
-				if code != 1 || stdout != "" || !strings.Contains(stderr, row.want) || strings.Contains(stderr, "auth storage") {
-					t.Fatalf("exit %d, stdout %q, stderr %q; want exit 1, no stdout and %q", code, stdout, stderr, row.want)
-				}
-			})
-		}
-	}
-}

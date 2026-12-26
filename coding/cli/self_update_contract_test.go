@@ -27,55 +27,6 @@ import (
 	"github.com/Pi-in-Go/PiG/internal/testenv"
 )
 
-// upstream: packages/coding-agent/src/utils/version-check.ts:51-72; utils/management-http.ts:3,47-77
-func TestExplicitUpdateManifestRetryBoundary(t *testing.T) {
-	for _, status := range []int{408, 425, 429, 500, 502, 503, 504, 400, 401, 403, 404} {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			newPackageCommandPathsFixture(t)
-			var requests atomic.Int32
-			server := signedManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				requests.Add(1)
-				w.WriteHeader(status)
-			}))
-			t.Cleanup(server.Close)
-			t.Setenv("PIG_UPDATE_URL", server.URL)
-			_, stderr, code := capturePackageCommand(t, "update", "--self")
-			assert.Equal(t, 1, code)
-			assert.Contains(t, stderr, http.StatusText(status))
-			want := int32(1)
-			if status == 408 || status == 425 || status == 429 || status >= 500 {
-				want = 3 // Pi maxRetries=2 means one initial request plus two retries.
-			}
-			assert.Equal(t, want, requests.Load())
-		})
-	}
-	for _, retry := range []bool{false, true} {
-		t.Run(fmt.Sprintf("parse failure retry=%t", retry), func(t *testing.T) {
-			newPackageCommandPathsFixture(t)
-			var requests atomic.Int32
-			server := signedManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				requests.Add(1)
-				_, _ = w.Write([]byte(`{`))
-			}))
-			t.Cleanup(server.Close)
-			_, err := codingagent.FetchUpdateManifest(t.Context(), server.Client(), server.URL, codingagent.FetchUpdateManifestOptions{Retry: retry})
-			require.ErrorContains(t, err, "parse update manifest")
-			assert.Equal(t, int32(1), requests.Load())
-		})
-	}
-	t.Run("startup does not retry", func(t *testing.T) {
-		newPackageCommandPathsFixture(t)
-		var attempts int
-		client := &http.Client{Transport: packageUpdateTransport(func(*http.Request) (*http.Response, error) {
-			attempts++
-			return nil, errors.New("fetch failed")
-		})}
-		_, err := codingagent.FetchUpdateManifest(t.Context(), client, "https://updates.invalid/manifest")
-		require.ErrorContains(t, err, "fetch failed")
-		assert.Equal(t, 1, attempts)
-	})
-}
-
 // upstream: packages/coding-agent/src/utils/version-check.ts:6,68; utils/management-http.ts:43-77
 func TestExplicitUpdateManifestCancellationBudget(t *testing.T) {
 	newPackageCommandPathsFixture(t)

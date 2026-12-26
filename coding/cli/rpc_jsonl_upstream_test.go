@@ -3,8 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"io"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -48,28 +46,4 @@ func TestRPCJSONLUpstream(t *testing.T) {
 			}
 		})
 	}
-}
-
-// .upstream/v0.87.1/packages/coding-agent/test/suite/regressions/5868-rpc-unknown-command-id.test.ts:93
-func TestRPCUnknownCommandPreservesRequestID(t *testing.T) {
-	home := t.TempDir()
-	p := startRPCProcessAt(t, t.TempDir(), []string{"HOME=" + home, "PIG_HOME=" + home, "PIG_CODING_AGENT_DIR=" + filepath.Join(home, "agent")}, "--no-extensions", "--offline", "--no-session")
-	p.send(`{"id":"test","type":"foobar"}`)
-	p.await("unknown command response", func(record rpcRecord) bool {
-		if record["type"] != "response" {
-			return false
-		}
-		want := rpcRecord{"id": "test", "type": "response", "command": "foobar", "success": false, "error": "Unknown command: foobar"}
-		if !reflect.DeepEqual(record, want) {
-			t.Fatalf("response = %#v, want %#v", record, want)
-		}
-		return true
-	})
-	// Also drive unterminated framing through the real command reader.
-	if _, err := io.WriteString(p.stdin, `{"id":"last","type":"foobar"}`); err != nil {
-		t.Fatal(err)
-	}
-	p.closeInput()
-	p.await("final unterminated command", func(record rpcRecord) bool { return record["id"] == "last" })
-	p.waitForExit("after final record")
 }

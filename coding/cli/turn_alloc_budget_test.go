@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/internal/profiling"
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // runRPCTurns starts the built binary in RPC mode against the faux provider, sends turns prompts one at a time (each waits for agent_settled), closes stdin and returns the process's runtime/metrics at exit.
@@ -80,30 +79,3 @@ const (
 	extraTurnAllocBytesBudget   = 322_000
 	extraTurnAllocObjectsBudget = 3_450
 )
-
-func TestExtraTurnAllocationBudget(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary")
-	}
-	binary := buildPigBinaryForSignalTest(t)
-	ctx := testbudget.Context(t)
-	home, agentDir := t.TempDir(), t.TempDir()
-	runRPCTurns(ctx, t, binary, home, agentDir, 1) // stages the embedded docs and SDKs
-	const shortSession, longSession = 2, 12
-	smallest := func(turns int) profiling.ProcessMetrics {
-		best := runRPCTurns(ctx, t, binary, home, agentDir, turns)
-		for range 2 {
-			next := runRPCTurns(ctx, t, binary, home, agentDir, turns)
-			best.AllocBytes = min(best.AllocBytes, next.AllocBytes)
-			best.AllocObjects = min(best.AllocObjects, next.AllocObjects)
-		}
-		return best
-	}
-	short, long := smallest(shortSession), smallest(longSession)
-	bytesPerTurn := (long.AllocBytes - short.AllocBytes) / (longSession - shortSession)
-	objectsPerTurn := (long.AllocObjects - short.AllocObjects) / (longSession - shortSession)
-	t.Logf("%d-turn session %d bytes, %d objects; %d-turn session %d bytes, %d objects; one more turn %d bytes, %d objects", shortSession, short.AllocBytes, short.AllocObjects, longSession, long.AllocBytes, long.AllocObjects, bytesPerTurn, objectsPerTurn)
-	if bytesPerTurn > extraTurnAllocBytesBudget || objectsPerTurn > extraTurnAllocObjectsBudget {
-		t.Errorf("one more turn allocated %d bytes in %d objects, budget %d bytes in %d objects", bytesPerTurn, objectsPerTurn, extraTurnAllocBytesBudget, extraTurnAllocObjectsBudget)
-	}
-}

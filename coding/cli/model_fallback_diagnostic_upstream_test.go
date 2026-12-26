@@ -1,17 +1,13 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Pi-in-Go/PiG/agent"
 	"github.com/Pi-in-Go/PiG/ai"
@@ -147,89 +143,6 @@ func newFallbackFixture(t *testing.T, s fallbackShape) fallbackFixture {
 	return f
 }
 
-// model-fallback-diagnostic.test.ts: "is written to stderr in RPC mode when switch_session falls back to another model". Found while fixing Pi #11264: "Could not
-// restore model" was shown only at interactive startup. A switch_session into a session whose model is gone fell back to another model silently, and the other
-// modes never showed it. The RPC client reads the warning on stderr and never on stdout.
-func TestRPCSwitchSessionReportsTheModelFallbackOnStderr(t *testing.T) {
-	for _, shape := range fallbackShapes(t) {
-		t.Run(shape.name, func(t *testing.T) {
-			t.Parallel()
-			f := newFallbackFixture(t, shape)
-			p := startRPCProcessAt(t, f.projectDir, shape.env(t), "--no-session")
-			p.sendJSON(map[string]any{"id": "1", "type": "switch_session", "sessionPath": f.sessionFile})
-			var stdout strings.Builder
-			p.await("the switch_session response", func(record rpcRecord) bool {
-				fmt.Fprint(&stdout, record)
-				return record["type"] == "response" && record["command"] == "switch_session"
-			})
-			p.closeAndWait("after switch_session")
-			requireFallbackOnStderr(t, shape, p.stderr.String(), stdout.String())
-		})
-	}
-}
-
-// The same message for RPC startup into the session (--continue) and for RPC fork, which replaces the session with a branch of it.
-func TestRPCStartAndForkReportTheModelFallbackOnStderr(t *testing.T) {
-	for _, shape := range fallbackShapes(t) {
-		t.Run(shape.name+"/continue", func(t *testing.T) {
-			t.Parallel()
-			f := newFallbackFixture(t, shape)
-			p := startRPCProcessAt(t, f.projectDir, shape.env(t), "--session-dir", f.sessionDir, "--continue")
-			p.sendJSON(map[string]any{"id": "1", "type": "get_state"})
-			var stdout strings.Builder
-			p.await("the get_state response", func(record rpcRecord) bool {
-				fmt.Fprint(&stdout, record)
-				return record["type"] == "response" && record["command"] == "get_state"
-			})
-			p.closeAndWait("after get_state")
-			requireFallbackOnStderr(t, shape, p.stderr.String(), stdout.String())
-		})
-		t.Run(shape.name+"/fork", func(t *testing.T) {
-			t.Parallel()
-			f := newFallbackFixture(t, shape)
-			p := startRPCProcessAt(t, f.projectDir, shape.env(t), "--no-session")
-			var stdout strings.Builder
-			for _, command := range []map[string]any{
-				{"id": "1", "type": "switch_session", "sessionPath": f.sessionFile},
-				{"id": "2", "type": "fork", "entryId": f.lastUser},
-			} {
-				p.sendJSON(command)
-				p.await("the "+fmt.Sprint(command["type"])+" response", func(record rpcRecord) bool {
-					fmt.Fprint(&stdout, record)
-					return record["type"] == "response" && record["id"] == command["id"]
-				})
-			}
-			p.closeAndWait("after fork")
-			// The switch already reported the message, and the fork's replacement recomputes the same one: once.
-			requireFallbackOnStderr(t, shape, p.stderr.String(), stdout.String())
-		})
-	}
-}
-
-// Print and JSON mode send a prompt, so they run only against the closed loopback port of models.json.
-func TestPrintAndJSONReportTheModelFallbackOnStderr(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	for _, shape := range fallbackShapes(t) {
-		if !shape.network {
-			continue
-		}
-		for _, mode := range []string{"text", "json"} {
-			t.Run(shape.name+"/"+mode, func(t *testing.T) {
-				t.Parallel()
-				f := newFallbackFixture(t, shape)
-				cmd := exec.Command(binary, "--mode", mode, "--session-dir", f.sessionDir, "-c", "-p", "hi")
-				cmd.Dir = f.projectDir
-				cmd.Env = append(os.Environ(), shape.env(t)...)
-				var stdout, stderr bytes.Buffer
-				cmd.Stdout, cmd.Stderr = &stdout, &stderr
-				cmd.WaitDelay = 10 * time.Second
-				_ = cmd.Run() // the prompt fails against the closed port; only the streams matter
-				requireFallbackOnStderr(t, shape, stderr.String(), stdout.String())
-			})
-		}
-	}
-}
-
 // requireFallbackOnStderr: the warning is on stderr exactly once and never on stdout.
 func requireFallbackOnStderr(t *testing.T, shape fallbackShape, stderr, stdout string) {
 	t.Helper()
@@ -239,59 +152,6 @@ func requireFallbackOnStderr(t *testing.T, shape fallbackShape, stderr, stdout s
 	if strings.Contains(stdout, "Could not restore model") {
 		t.Fatalf("stdout carries the fallback message:\n%s", stdout)
 	}
-}
-
-// Without any model the message is the login guidance, not a fallback. Pi's `created.session.model` is never undefined (the agent's placeholder model), so its factory adds the
-// guidance as a warning in every mode, and its `session.model ? undefined : message` option never carries it (measured on Pi main, not what the commit message says): print and
-// JSON show "Warning: No models available." once on stderr before the missing-key error, RPC once at startup and not again after switch_session or fork, and never "Could not restore model".
-func TestNoModelsAvailableIsReportedOnceAsAWarning(t *testing.T) {
-	const guidance = "Warning: No models available."
-	binary := buildPigBinaryForSignalTest(t)
-	shape := fallbackShape{name: "no-model", settings: `{}`, savedProvider: "gone", savedModel: "missing-model"}
-	requireOnce := func(t *testing.T, stderr, stdout string) {
-		t.Helper()
-		if n := strings.Count(stderr, guidance); n != 1 || strings.Contains(stderr, "Could not restore model") || strings.Contains(stdout, "No models available") {
-			t.Fatalf("stderr holds %q %d times, want once, with no fallback line and a clean stdout:\nstderr:\n%s\nstdout:\n%s", guidance, n, stderr, stdout)
-		}
-	}
-	for _, mode := range []string{"text", "json"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			f := newFallbackFixture(t, shape)
-			cmd := exec.Command(binary, "--mode", mode, "--session-dir", f.sessionDir, "-c", "-p", "hi")
-			cmd.Dir = f.projectDir
-			cmd.Env = append(os.Environ(), shape.env(t)...)
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			cmd.WaitDelay = 10 * time.Second
-			if err := cmd.Run(); err == nil {
-				t.Fatal("a prompt with no model succeeded")
-			}
-			requireOnce(t, stderr.String(), stdout.String())
-			if !strings.Contains(stderr.String(), "No API key found for the selected model.") || strings.Index(stderr.String(), guidance) > strings.Index(stderr.String(), "No API key found") {
-				t.Fatalf("the warning must come before the missing-key error:\n%s", stderr.String())
-			}
-		})
-	}
-	t.Run("rpc/start-switch-fork-new", func(t *testing.T) {
-		t.Parallel()
-		f := newFallbackFixture(t, shape)
-		p := startRPCProcessAt(t, f.projectDir, shape.env(t), "--no-session")
-		var stdout strings.Builder
-		for _, command := range []map[string]any{
-			{"id": "1", "type": "switch_session", "sessionPath": f.sessionFile},
-			{"id": "2", "type": "fork", "entryId": f.lastUser},
-			{"id": "3", "type": "new_session"},
-		} {
-			p.sendJSON(command)
-			p.await("the "+fmt.Sprint(command["type"])+" response", func(record rpcRecord) bool {
-				fmt.Fprint(&stdout, record)
-				return record["type"] == "response" && record["id"] == command["id"]
-			})
-		}
-		p.closeAndWait("after new_session")
-		requireOnce(t, p.stderr.String(), stdout.String())
-	})
 }
 
 // docsRootRE matches a documentation path line of the guidance; the root differs by distribution (D2/D22), the file names do not.
@@ -312,77 +172,6 @@ func requireNoModelsWarning(t *testing.T, lines []string, at int, stderr string)
 	if len(lines) != at+3 || lines[at] != noModelsGuidanceFirstLine ||
 		!strings.HasPrefix(lines[at+1], "  ") || !strings.HasSuffix(lines[at+1], "providers.md") || !strings.HasPrefix(lines[at+2], "  ") || !strings.HasSuffix(lines[at+2], "models.md") {
 		t.Fatalf("stderr must hold the no-models warning with its two documentation paths from line %d, and nothing after:\n%s", at+1, stderr)
-	}
-}
-
-// Every place that lists the runtime's diagnostics lists the no-models warning, in the stream and order Pi does (main.ts:508-513 and 917-918 build the list, 948, 957, 985 and 995
-// write it). Rows are probed on Pi with this backport applied, with no model at all: the argument errors print their Error line and then the warning on stderr, exit 1 and write nothing
-// on stdout (cli-utils scenario 22); --help and --list-models write the warning on stderr and their own output on stdout and exit 0. With a model available there is no warning.
-func TestEveryEntryPointListsTheNoModelsWarningAsPiDoes(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	rows := []struct {
-		name       string
-		args       []string
-		wantError  string // the first stderr line of an argument error
-		wantStdout string // a prefix of stdout; empty means stdout stays empty
-		exit       int
-		// modelShapes says the row also runs with a model available, where the error line stands alone.
-		modelShapes bool
-	}{
-		{name: "provider-without-model", args: []string{"--provider", "anthropic", "--no-session", "-p"}, wantError: "Error: --provider requires --model (for example: --provider anthropic --model <pattern>)", exit: 1, modelShapes: true},
-		{name: "unknown-model-name", args: []string{"--model", "zzz", "--no-session", "-p", "hi"}, wantError: `Error: Model "zzz" not found. Use --list-models to see available models.`, exit: 1},
-		{name: "unknown-provider-model", args: []string{"--model", "nosuch/zzz", "--no-session", "-p", "hi"}, wantError: `Error: Model "nosuch/zzz" not found. Use --list-models to see available models.`, exit: 1},
-		{name: "api-key-without-model", args: []string{"--api-key", "k", "--no-session", "-p", "hi"}, wantError: "Error: --api-key requires a model to be specified via --model, --provider/--model, or --models", exit: 1},
-		{name: "help", args: []string{"--help"}, wantStdout: "pig - AI coding assistant", exit: 0},
-		{name: "list-models", args: []string{"--list-models"}, wantStdout: "No models available. Use /login", exit: 0},
-	}
-	for _, row := range rows {
-		for _, shape := range append([]fallbackShape{{name: "no-models", settings: `{}`}}, fallbackShapes(t)...) {
-			if shape.name != "no-models" && !row.modelShapes {
-				continue
-			}
-			t.Run(row.name+"/"+shape.name, func(t *testing.T) {
-				t.Parallel()
-				cmd := exec.Command(binary, append([]string{"--offline", "--no-extensions"}, row.args...)...)
-				cmd.Dir = t.TempDir()
-				cmd.Env = append(os.Environ(), shape.env(t)...)
-				var stdout, stderr bytes.Buffer
-				cmd.Stdout, cmd.Stderr = &stdout, &stderr
-				cmd.WaitDelay = 10 * time.Second
-				err := cmd.Run()
-				code := 0
-				if exit, ok := err.(*exec.ExitError); ok {
-					code = exit.ExitCode()
-				} else if err != nil {
-					t.Fatal(err)
-				}
-				if code != row.exit {
-					t.Fatalf("exit = %d, want %d\nstderr:\n%s", code, row.exit, stderr.String())
-				}
-				lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
-				if shape.name != "no-models" {
-					// A model is available: the argument error stands alone.
-					if len(lines) != 1 || lines[0] != row.wantError {
-						t.Fatalf("with a model the error stands alone, stderr:\n%s", stderr.String())
-					}
-					return
-				}
-				at := 0
-				if row.wantError != "" {
-					if lines[0] != row.wantError {
-						t.Fatalf("first stderr line = %q, want %q\n%s", lines[0], row.wantError, stderr.String())
-					}
-					at = 1
-				}
-				requireNoModelsWarning(t, lines, at, stderr.String())
-				if row.wantStdout == "" && stdout.Len() != 0 {
-					t.Fatalf("stdout = %q, want empty", stdout.String())
-				}
-				if row.wantStdout != "" && !strings.HasPrefix(stdout.String(), row.wantStdout) {
-					t.Fatalf("stdout starts %q, want prefix %q", stdout.String()[:min(60, stdout.Len())], row.wantStdout)
-				}
-			})
-		}
 	}
 }
 

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,155 +13,9 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension/host/runtimecell"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/coding/extension/pigsdk"
-	"github.com/Pi-in-Go/PiG/internal/bytesize"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/internal/configroot"
 )
-
-func runExtensionsCommand(args []string) int {
-	if len(args) == 0 || args[0] != "extensions" {
-		return -1
-	}
-	if len(args) >= 2 && args[1] == "runtime" {
-		return runExtensionsRuntime(context.Background(), args[2:], os.Stdout, os.Stderr)
-	}
-	if len(args) < 3 || args[1] != "cache" {
-		printExtensionsCacheHelp()
-		return 2
-	}
-	command := args[2]
-	if command != "stats" && command != "prune" {
-		printExtensionsCacheHelp()
-		return 2
-	}
-	jsonOutput, dryRun, failures := false, false, false
-	retention := 30 * 24 * time.Hour
-	var maxSize *int64
-	for index := 3; index < len(args); index++ {
-		switch args[index] {
-		case "--json":
-			jsonOutput = true
-		case "--dry-run":
-			if command != "prune" {
-				fmt.Fprintln(os.Stderr, "pig extensions cache stats: --dry-run is only valid for prune")
-				return 2
-			}
-			dryRun = true
-		case "--failures":
-			if command != "prune" {
-				fmt.Fprintln(os.Stderr, "pig extensions cache stats: --failures is only valid for prune")
-				return 2
-			}
-			failures = true
-		case "--retention":
-			if command != "prune" || index+1 >= len(args) {
-				fmt.Fprintln(os.Stderr, "pig extensions cache: --retention requires a duration on prune")
-				return 2
-			}
-			index++
-			parsed, err := time.ParseDuration(args[index])
-			if err != nil || parsed <= 0 {
-				fmt.Fprintf(os.Stderr, "pig extensions cache prune: invalid retention %q\n", args[index])
-				return 2
-			}
-			retention = parsed
-		case "--max-size":
-			if command != "prune" || index+1 >= len(args) {
-				fmt.Fprintln(os.Stderr, "pig extensions cache: --max-size requires a byte size on prune")
-				return 2
-			}
-			index++
-			parsed, err := bytesize.Parse(args[index])
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "pig extensions cache prune:", err)
-				return 2
-			}
-			maxSize = &parsed
-		case "-h", "--help":
-			printExtensionsCacheHelp()
-			return 0
-		default:
-			fmt.Fprintf(os.Stderr, "pig extensions cache %s: unknown option %s\n", command, args[index])
-			return 2
-		}
-	}
-
-	cacheRoot := configroot.CacheRoot(codingagent.ConfigRoot())
-	current, resolutionErrors := currentExtensionCacheRoots(cacheRoot)
-	if command == "prune" {
-		if err := requireCompleteCurrentCacheRoots(resolutionErrors); err != nil {
-			fmt.Fprintln(os.Stderr, "pig extensions cache:", err)
-			return 1
-		}
-	}
-	options := runtimecell.CacheLifecycleOptions{
-		CacheRoot: cacheRoot, Current: current, LiveFingerprints: currentSDKFingerprints(),
-		Retention: retention, MaxSize: maxSize, DryRun: dryRun, RemoveFailures: failures,
-	}
-	var report runtimecell.CacheReport
-	var err error
-	if command == "stats" {
-		report, err = runtimecell.InspectCache(options)
-	} else {
-		report, err = runtimecell.PruneCaches(options)
-	}
-	for _, resolutionErr := range resolutionErrors {
-		report.Errors = append(report.Errors, "current root: "+resolutionErr.Error())
-	}
-	if jsonOutput {
-		data, encodeErr := json.Marshal(report)
-		if encodeErr != nil {
-			fmt.Fprintln(os.Stderr, "pig extensions cache: encode report:", encodeErr)
-			return 1
-		}
-		fmt.Println(string(data))
-	} else {
-		fmt.Printf("Extension cache: %d entries, %d bytes\n", len(report.Entries), report.TotalBytes)
-		if command == "prune" {
-			fmt.Printf("Removed: %d entries, %d bytes\n", report.Removed, report.RemovedBytes)
-			if report.Skipped > 0 {
-				fmt.Printf("Skipped (in use): %d entries\n", report.Skipped)
-			}
-			if maxSize != nil && !report.LimitSatisfied {
-				fmt.Printf("Limit satisfied: false (protected bytes: %d)\n", report.ProtectedBytes)
-			}
-		}
-		for _, reportErr := range report.Errors {
-			fmt.Fprintln(os.Stderr, "pig extensions cache:", reportErr)
-		}
-		if failure := readAutomaticCacheGCFailure(); failure != "" {
-			fmt.Fprintln(os.Stderr, "pig extensions cache: the last automatic prune failed:", failure)
-		}
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "pig extensions cache:", err)
-		return 1
-	}
-	if len(report.Errors) > 0 || maxSize != nil && !report.LimitSatisfied {
-		return 1
-	}
-	return 0
-}
-
-func requireCompleteCurrentCacheRoots(resolutionErrors []error) error {
-	if len(resolutionErrors) == 0 {
-		return nil
-	}
-	messages := make([]string, len(resolutionErrors))
-	for i, err := range resolutionErrors {
-		messages[i] = err.Error()
-	}
-	return fmt.Errorf("current root resolution failed; cache was not pruned: %s", strings.Join(messages, "; "))
-}
-
-func currentExtensionCacheRoots(cacheRoot string) (map[string]struct{}, []error) {
-	cwd, agentDir, settings, err := packageContext()
-	if err != nil {
-		return nil, []error{err}
-	}
-	configs := normalizeRuntimeExtensionConfigs(collectExtensionConfigs(cwd, agentDir, settings, Args{}, nil))
-	return subprocess.CurrentCacheEntries(configs, cacheRoot)
-}
 
 // currentSDKFingerprints returns the fingerprints of every SDK staged under the config root, by this build or another one sharing it, so a collection keeps every build some PiG can still select. It is nil when the staged SDKs cannot be listed, which classifies no build by its SDK.
 func currentSDKFingerprints() map[string]struct{} {
@@ -234,8 +87,4 @@ func runAutomaticExtensionCacheGC(ctx context.Context, configs []subprocess.ExtC
 		return err
 	}
 	return nil
-}
-
-func printExtensionsCacheHelp() {
-	fmt.Print("Usage:\n  pig extensions runtime status [--json]\n  pig extensions cache stats [--json]\n  pig extensions cache prune [--retention <duration>] [--max-size <bytes>] [--failures] [--dry-run] [--json]\n\n--failures removes recorded build failures so the next start compiles those extensions again.\n")
 }

@@ -127,18 +127,3 @@ func seedRunningStandaloneReceipt(t *testing.T, source string) {
 // its own image as cmd/pig dispatches it, and "cleanup" runs the startup
 // cleanup that removes a previous update's renamed-aside image.
 const standaloneUpdateFixtureEnv = "PIG_TEST_STANDALONE_SELF_UPDATE"
-
-// runStandaloneUpdateFixture runs the mode the spawned fixture was named for.
-// It reports false for any other mode.
-func runStandaloneUpdateFixture(mode string) (int, bool) {
-	switch mode {
-	case "update":
-		// cmd/pig publishes the release identity before dispatch (main.go).
-		codingagent.InstalledPigVersion = PigVersion
-		return runSelfUpdate(false), true
-	case "cleanup":
-		codingagent.CleanupWindowsStandaloneUpdateBackups()
-		return 0, true
-	}
-	return 0, false
-}

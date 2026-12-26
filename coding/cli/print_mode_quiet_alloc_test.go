@@ -3,8 +3,6 @@
 package cli
 
 import (
-	"bytes"
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -37,76 +35,6 @@ const (
 	printTextOpenAIDeltaAllocsCeiling = 25
 )
 
-// In `-p` text mode nothing observes a message_update (the Session discards its events and has no listener or
-// extension handler for it), so a streamed delta costs only its production and the consumer's turn: the slope of the
-// run's allocations over the number of deltas stays under the ceiling.
-func TestPrintTextModeUnobservedDeltasAllocateLittle(t *testing.T) {
-	for _, tc := range []struct {
-		name          string
-		run           func(t *testing.T, deltas int) uint64
-		base, ceiling float64
-	}{
-		{"faux", printTextFauxRunAllocs, printTextFauxDeltaAllocsBase, printTextFauxDeltaAllocsCeiling},
-		{"openai", printTextOpenAIRunAllocs, printTextOpenAIDeltaAllocsBase, printTextOpenAIDeltaAllocsCeiling},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			const small, large = 1_000, 5_000
-			tc.run(t, small) // warm the process: lazily built tables and pools are not per delta
-			perDelta := (float64(tc.run(t, large)) - float64(tc.run(t, small))) / float64(large-small)
-			t.Logf("allocations per delta: %.1f (base %.1f, ceiling %.1f)", perDelta, tc.base, tc.ceiling)
-			if perDelta > tc.ceiling {
-				t.Fatalf("allocations per streamed delta = %.1f, want at most %.1f (base %.1f)", perDelta, tc.ceiling, tc.base)
-			}
-		})
-	}
-}
-
-// BenchmarkPrintTextOpenAIDeltas is BenchmarkPrintPipelineDeltas's print/text on openai-completions over local HTTP,
-// the large_write row's shape: ns/delta (wall), cpu-ns/delta (process CPU, the server's writes included), B/delta and
-// allocs/delta over the whole run.
-func BenchmarkPrintTextOpenAIDeltas(b *testing.B) {
-	const deltas = 10_000
-	meter := pipelineMeter{deltas: deltas}
-	b.ReportAllocs()
-	for b.Loop() {
-		b.StopTimer()
-		services, host, server := printTextOpenAISetup(b, deltas)
-		runtime.GC()
-		meter.begin(b)
-		b.StartTimer()
-		runPrintText(b, host)
-		b.StopTimer()
-		meter.end(b)
-		server.close()
-		services.Close()
-		b.StartTimer()
-	}
-	meter.report(b)
-}
-
-func printTextFauxRunAllocs(t *testing.T, deltas int) uint64 {
-	services := quietPipelineServices(t)
-	faux := pipelineFaux(deltas)
-	configureFauxAuth(t, services, faux.ID())
-	host := printModeRuntime{Services: services, Session: coding.SessionStartOptions{Model: faux.GetModel(), ResourceLoader: coding.NoResources, SessionDir: t.TempDir()}}
-	allocs := measureAllocs(func() { runPrintText(t, host) })
-	if calls := faux.CallCount(); calls != 2 {
-		t.Fatalf("provider calls = %d, want the tool call and the closing text", calls)
-	}
-	return allocs
-}
-
-func printTextOpenAIRunAllocs(t *testing.T, deltas int) uint64 {
-	services, host, server := printTextOpenAISetup(t, deltas)
-	defer services.Close()
-	defer server.close()
-	allocs := measureAllocs(func() { runPrintText(t, host) })
-	if requests := server.requests.Load(); requests != 2 {
-		t.Fatalf("requests = %d, want the tool call and the closing text", requests)
-	}
-	return allocs
-}
-
 func measureAllocs(run func()) uint64 {
 	var before, after runtime.MemStats
 	runtime.GC()
@@ -114,14 +42,6 @@ func measureAllocs(run func()) uint64 {
 	run()
 	runtime.ReadMemStats(&after)
 	return after.Mallocs - before.Mallocs
-}
-
-func runPrintText(tb testing.TB, host printModeRuntime) {
-	var stderr bytes.Buffer
-	err := startPrintModeErr(context.Background(), host, printModeOptions{Mode: "text", InitialMessage: "write the file", stdout: io.Discard, stderr: &stderr})
-	if err != nil || stderr.Len() != 0 {
-		tb.Fatalf("print mode: %v, stderr %q", err, stderr.String())
-	}
 }
 
 func quietPipelineServices(tb testing.TB) *coding.AgentSessionServices {

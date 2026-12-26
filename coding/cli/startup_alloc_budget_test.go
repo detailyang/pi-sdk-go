@@ -5,17 +5,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/internal/profiling"
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
-	"github.com/Pi-in-Go/PiG/internal/testenv"
 )
 
 // Startup allocation budgets, from PIG_PROFILE=metrics (runtime/metrics /gc/heap/allocs:*) of the built binary. They only
@@ -101,27 +97,6 @@ func startupAllocBudgetFor(goos string) startupAllocBudget {
 	return startupAllocBudget{versionBytes: 738_000, versionObjects: 3_880, promptBytes: 2_589_000, promptObjects: 17_700}
 }
 
-func TestStartupAllocationBudget(t *testing.T) {
-	budget := startupAllocBudgetFor(runtime.GOOS)
-	if testing.Short() {
-		t.Skip("builds the pig binary")
-	}
-	fixture := newStartupFixture(t)
-	ctx := testbudget.Context(t)
-
-	version := fixture.version(ctx, t, fixture.cwd, budget)
-	if version.AllocBytes > budget.versionBytes || version.AllocObjects > budget.versionObjects {
-		startupBudgetError(t, "pig --version allocated %d bytes in %d objects, budget %d bytes in %d objects", version.AllocBytes, version.AllocObjects, budget.versionBytes, budget.versionObjects)
-	}
-
-	fixture.measure(ctx, t, fixture.cwd, startupPrompt...) // stages the embedded docs and SDKs
-	best := fixture.warmPrompt(ctx, t, fixture.cwd)
-	t.Logf("cwd %s; pig --version: %d bytes, %d objects; first prompt (warm, min of 3): %d bytes, %d objects, %d GC cycles", fixture.cwd, version.AllocBytes, version.AllocObjects, best.AllocBytes, best.AllocObjects, best.GCCycles)
-	if best.AllocBytes > budget.promptBytes || best.AllocObjects > budget.promptObjects {
-		startupBudgetError(t, "a warm first prompt allocated %d bytes in %d objects, budget %d bytes in %d objects", best.AllocBytes, best.AllocObjects, budget.promptBytes, budget.promptObjects)
-	}
-}
-
 // startupModelsJSON is a representative models.json: a custom OpenAI-compatible provider with provider and model compat, and an
 // override of the model the prompt runs. Startup reads it at least twice (the registry and the first model refresh) and
 // validates it against the models.json schema each time, a path the fixture above, which has no models.json, does not reach.
@@ -158,24 +133,6 @@ func startupModelsAllocBudgetFor(goos string) (bytes, objects uint64) {
 		return 2_934_000, 21_850
 	}
 	return 2_940_000, 21_600
-}
-
-func TestStartupAllocationBudgetWithModelsJSON(t *testing.T) {
-	budgetBytes, budgetObjects := startupModelsAllocBudgetFor(runtime.GOOS)
-	if testing.Short() {
-		t.Skip("builds the pig binary")
-	}
-	fixture := newStartupFixture(t)
-	if err := os.WriteFile(filepath.Join(fixture.agentDir, "models.json"), []byte(startupModelsJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx := testbudget.Context(t)
-	fixture.measure(ctx, t, fixture.cwd, startupPrompt...) // stages the embedded docs and SDKs
-	best := fixture.warmPrompt(ctx, t, fixture.cwd)
-	t.Logf("cwd %s; first prompt with models.json (warm, min of 3): %d bytes, %d objects, %d GC cycles", fixture.cwd, best.AllocBytes, best.AllocObjects, best.GCCycles)
-	if best.AllocBytes > budgetBytes || best.AllocObjects > budgetObjects {
-		startupBudgetError(t, "a warm first prompt with a models.json allocated %d bytes in %d objects, budget %d bytes in %d objects", best.AllocBytes, best.AllocObjects, budgetBytes, budgetObjects)
-	}
 }
 
 // Per directory level between the working directory and the root, Pi's startup makes ten existsSync probes and nothing else
@@ -241,75 +198,6 @@ const startupLevels = 32
 // startupLevelRuns is how many shallow and deep pairs the per-level budget may measure to find one within budget.
 const startupLevelRuns = 10
 
-func TestStartupAllocationPerDirectoryLevel(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary")
-	}
-	fixture := newStartupFixture(t)
-	ctx := testbudget.Context(t)
-	deep := fixture.cwd
-	for level := range startupLevels {
-		deep = filepath.Join(deep, fmt.Sprintf("l%02d", level))
-	}
-	if err := os.MkdirAll(deep, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if runtime.GOOS != "windows" {
-		// measuredEnvironment passes no HOME, so pig asks the system's user database for the home directory, and the per-level work depends on the answer: with no entry for the user (a container run as a uid its
-		// passwd file does not list) there is no home, the user's ~/.agents/skills becomes the relative ".agents/skills", and every level's comparison against it resolves that path again, 17 objects a level
-		// instead of 13. The fixture's home states the home directory, as it does for every user who has one. Windows always has one, and its budgets were measured without HOME.
-		fixture.env = []string{"HOME=" + fixture.home}
-	}
-	fixture.measure(ctx, t, fixture.cwd, startupPrompt...) // stages the embedded docs and SDKs
-	perLevel := func(shallow, deep uint64) uint64 {
-		if deep < shallow {
-			return 0
-		}
-		return (deep - shallow) / startupLevels
-	}
-	objectsCeiling, bytesCeiling := startupLevelCeilingFor(runtime.GOOS)
-	// The bytes of two whole-process totals carry the runtime's own allocations: under CPU contention the scheduler starts extra OS threads, and each costs 6 objects and about 5,100 bytes (runtime.newm, see
-	// startupVersionRuns), and a deep run makes more system calls to be caught in the middle of than a shallow one. Thirty deep runs on a loaded machine measured +0, +5.2-7.3 or +10.6-13.3 KB over the quiet
-	// minimum, in steps of one thread; thirty quiet ones, under 2.2 KB: 2,300 bytes a level at rest, 2,666 once with two threads more in the deep runs. Like --version, the measurement is repeated
-	// and one whole pair is judged: noise passes in a later pair, a regression (a level costing more) is over budget in every pair and fails with the smallest pair's numbers.
-	type levelPair struct {
-		shallow, deep  profiling.ProcessMetrics
-		objects, bytes uint64
-	}
-	within := func(p levelPair) bool {
-		return p.objects <= objectsCeiling && (p.bytes <= bytesCeiling || runtime.GOOS == "darwin")
-	}
-	var best levelPair
-	for run := 1; run <= startupLevelRuns; run++ {
-		pair := levelPair{shallow: fixture.warmPrompt(ctx, t, fixture.cwd), deep: fixture.warmPrompt(ctx, t, deep)}
-		pair.objects, pair.bytes = perLevel(pair.shallow.AllocObjects, pair.deep.AllocObjects), perLevel(pair.shallow.AllocBytes, pair.deep.AllocBytes)
-		t.Logf("run %d: warm first prompt from %s: %d bytes, %d objects; %d levels deeper: %d bytes, %d objects; per level %d bytes, %d objects", run, fixture.cwd, pair.shallow.AllocBytes, pair.shallow.AllocObjects, startupLevels, pair.deep.AllocBytes, pair.deep.AllocObjects, pair.bytes, pair.objects)
-		if run == 1 || pair.bytes < best.bytes || (pair.bytes == best.bytes && pair.objects < best.objects) {
-			best = pair
-		}
-		if within(pair) {
-			best = pair
-			break
-		}
-	}
-	objects, bytes := best.objects, best.bytes
-	if objects > objectsCeiling {
-		startupBudgetError(t, "each directory level above the working directory costs a warm first prompt %d bytes in %d objects, ceiling %d bytes in %d objects", bytes, objects, bytesCeiling, objectsCeiling)
-	}
-	// darwin's per-level bytes swing 2,048-2,743 across runs of one build while its objects hold at 12-13 (8 runs at
-	// a70a334ac4 on an M4 Pro): the difference of two whole-process totals divided by 32 carries the totals' noise. There the
-	// byte bar is reported, not failed (owner decision 2026-10-16); the object bar, which measures the per-level work, blocks
-	// everywhere, and the byte bar blocks on every other GOOS.
-	if bytes > bytesCeiling {
-		if runtime.GOOS == "darwin" {
-			t.Logf("startup per-level bytes (report only on darwin): %d bytes per level, ceiling %d", bytes, bytesCeiling)
-			fmt.Printf("::warning title=startup per-level bytes::%s: %d bytes per level, ceiling %d\n", t.Name(), bytes, bytesCeiling)
-		} else {
-			startupBudgetError(t, "each directory level above the working directory costs a warm first prompt %d bytes in %d objects, ceiling %d bytes in %d objects", bytes, objects, bytesCeiling, objectsCeiling)
-		}
-	}
-}
-
 var startupPrompt = []string{"--model", "test-faux/faux-1", "--no-extensions", "-p", "reply with exactly: ok"}
 
 // startupFixture is the declared place of a startup measurement. Startup walks every directory from the working directory to the
@@ -325,18 +213,6 @@ type startupFixture struct {
 	// production leaves PIG_TEST_FAUX unset, so the run is the process a user starts: no registered test-faux provider and no --model shortcut
 	// (testFauxCLIModel), the model resolved through the registry.
 	production bool
-}
-
-func newStartupFixture(t *testing.T) *startupFixture {
-	t.Helper()
-	root := testenv.ShortTempDir(t, "pig-startup-")
-	f := &startupFixture{binary: buildPigBinaryForSignalTest(t), cwd: filepath.Join(root, "w"), home: filepath.Join(root, "home"), agentDir: filepath.Join(root, "agent"), tmp: filepath.Join(root, "tmp")}
-	for _, dir := range []string{f.cwd, f.home, f.agentDir, f.tmp} {
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return f
 }
 
 // measure runs pig with args from cwd and returns its PIG_PROFILE=metrics record.

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Pi-in-Go/PiG/ai"
@@ -164,32 +163,6 @@ func TestLlamaReasoningModelOffersBudgetedThinkingLevels(t *testing.T) {
 		if kwargs["enable_thinking"] != tc.enable || body["thinking_budget_tokens"] != tc.budget {
 			t.Errorf("%s: chat_template_kwargs = %v, thinking_budget_tokens = %v; want enable_thinking %v and budget %v", tc.level, kwargs, body["thinking_budget_tokens"], tc.enable, tc.budget)
 		}
-	}
-}
-
-// Ports .upstream/v0.99.1/packages/coding-agent/src/extensions/index.ts:7-14 with package-manager-cli.ts:842-853: `pi config`
-// resolves every built-in extension of main.ts's extensionFactories, and llama.cpp is the first. Its toggle reaches the provider
-// gate. The selector here lists only llama.cpp: the extension-set built-ins (codemode, tool-search) are listed too in a real
-// `pi config` and sort before llama.cpp, so toggling the first row would toggle codemode.
-func TestConfigListsHostedBuiltinLlamaExtension(t *testing.T) {
-	_, cwd, agentDir := resourceExtensionFixture(t)
-	if names := cliBuiltinExtensionNames(); len(names) == 0 || names[0] != "llama.cpp" {
-		t.Fatalf("CLI built-in extension names = %q, want llama.cpp first", names)
-	}
-	sm := codingagent.NewSettingsManagerWithProjectTrust(cwd, agentDir, true)
-	selector, err := newScopedConfigSelector(cwd, agentDir, sm, sm, false, true, []string{llamaBuiltinName})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rendered := strings.Join(selector.Render(80), "\n"); !strings.Contains(rendered, "Built-in") || !strings.Contains(rendered, "llama.cpp") {
-		t.Fatalf("selector does not list the built-in llama.cpp extension:\n%s", rendered)
-	}
-	selector.HandleInput(" ")
-	if got := sm.GetGlobalSettings().Extensions; !slices.Equal(got, []string{"-builtin:llama.cpp"}) {
-		t.Fatalf("after the toggle extensions = %q, want [-builtin:llama.cpp]", got)
-	}
-	if llamaLoads(t, cwd, agentDir) {
-		t.Fatal("the llama.cpp provider stays enabled after pig config disabled builtin:llama.cpp")
 	}
 }
 

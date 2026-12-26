@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -230,97 +229,4 @@ func savedSprite(t *testing.T, pigHome string) string {
 		t.Fatal(err)
 	}
 	return state.Variant
-}
-
-func TestExtensionSpriteJoinsSpriteAndPersistsAcrossRestarts(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	for _, language := range []string{"go", "py", "rs"} {
-		t.Run(language, func(t *testing.T) {
-			t.Parallel()
-			probe := writeSpriteProbe(t, language)
-			pigHome, agentDir := t.TempDir(), t.TempDir()
-
-			prebuildExtension(t, binary, pigHome, agentDir, probe)
-
-			first := startSpriteSession(t, binary, pigHome, agentDir, "-e", probe)
-			first.await("starting", 0, "v")
-			if bytes.Contains(first.output.since(0), []byte("Building extensions")) {
-				t.Fatalf("the session built the probe again after the print run cached it; last output: %q", first.tail())
-			}
-			mark := first.send("/sprite list\r")
-			first.await("listing the sprites", mark, "blue-pig: Blue PiG: Registered by a")
-			mark = first.send("/sprite set blue-pig\r")
-			first.await("drawing the chosen sprite", mark, spriteProbeBlue)
-			if got := savedSprite(t, pigHome); got != "blue-pig" {
-				t.Fatalf("saved sprite = %q, want blue-pig", got)
-			}
-			// /sprite preview shows the full art in an overlay, with the sprite's name and tagline; a key closes it.
-			mark = first.send("/sprite preview blue-pig\r")
-			first.await("previewing the sprite", mark, "Press any key to close.")
-			if !bytes.Contains(first.output.since(mark), []byte("Blue PiG\x1b[0m")) || !bytes.Contains(first.output.since(mark), []byte(spriteProbeBlue)) {
-				t.Fatalf("the preview lacks the sprite's name or colors: %q", first.tail())
-			}
-			first.send("q")
-			time.Sleep(300 * time.Millisecond)
-
-			// A restart with the extension draws the saved sprite again.
-			again := startSpriteSession(t, binary, pigHome, agentDir, "-e", probe)
-			again.await("restarting with the extension", 0, spriteProbeBlue)
-
-			// Without the extension the header draws the default head and the saved choice stays.
-			without := startSpriteSession(t, binary, pigHome, agentDir)
-			without.await("restarting without the extension", 0, spriteProbeDefault)
-			if strings.Contains(string(without.output.since(0)), spriteProbeBlue) {
-				t.Fatal("the header drew an unloaded extension's sprite")
-			}
-			mark = without.send("/sprite list\r")
-			without.await("listing without the extension", mark, "sheriff: Sheriff PiG")
-			if strings.Contains(string(without.output.since(mark)), "blue-pig") {
-				t.Fatal("/sprite list shows an unloaded extension's sprite")
-			}
-			if got := savedSprite(t, pigHome); got != "blue-pig" {
-				t.Fatalf("saved sprite after a run without the extension = %q, want blue-pig", got)
-			}
-		})
-	}
-}
-
-// Outside interactive mode there is no header, and registering a sprite is not an error.
-func TestExtensionSpriteRegistrationInPrintMode(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	probe := writeSpriteProbe(t, "go")
-	for _, mode := range []string{"text", "json"} {
-		t.Run(mode, func(t *testing.T) {
-			cmd := exec.CommandContext(t.Context(), binary, "-e", probe, "--model", "test-faux/faux-1", "--mode", mode, "-p", "What is 20+22?")
-			cmd.Dir = t.TempDir()
-			cmd.Env = append(os.Environ(), "PIG_HOME="+t.TempDir(), "PIG_CODING_AGENT_DIR="+seededAgentDir(t), "PIG_TEST_FAUX=1", "PIG_TEST_FAUX_SCENARIO=parity-basic")
-			output, err := cmd.CombinedOutput()
-			if err != nil || bytes.Contains(output, []byte("sprite")) {
-				t.Fatalf("pig --mode %s -p: %v\n%s", mode, err, output)
-			}
-		})
-	}
-}
-
-// D87: the real binary starts in fullscreen mode by default, as Pi 1.0 does (settings-manager.ts getTuiMode), so mouse
-// reporting is on, and a click inside the header's pig head plays the logo animation (its "to return" hint appears); a
-// click beside the head, on the version, does not. The owner's click did nothing while PiG still defaulted to regular mode,
-// which reports no mouse events.
-func TestFullscreenClickOnTheHeaderHeadPlaysTheAnimation(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	s := startSpriteSession(t, binary, t.TempDir(), t.TempDir())
-	s.await("starting in fullscreen", 0, "can explain")
-	if !bytes.Contains(s.output.since(0), []byte("\x1b[?1006h")) || !bytes.Contains(s.output.since(0), []byte("\x1b[?1000h")) {
-		t.Fatalf("fullscreen mode did not turn on SGR mouse reporting: %q", s.tail())
-	}
-	// The header starts on screen row 2 after the spacer; the head takes columns 2 to 17 after the one-cell padding, and
-	// the version starts at column 19.
-	// The hint fades in from 1.4 s to 1.9 s into the animation, so 3 s without it means no animation started.
-	mark := s.send("\x1b[<0;20;2M\x1b[<0;20;2m")
-	time.Sleep(3 * time.Second)
-	if bytes.Contains(s.output.since(mark), []byte("to return")) {
-		t.Fatal("a click on the version played the animation")
-	}
-	mark = s.send("\x1b[<0;4;3M\x1b[<0;4;3m")
-	s.await("clicking the head", mark, "to return")
 }

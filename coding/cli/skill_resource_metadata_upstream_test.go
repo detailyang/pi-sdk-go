@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -88,37 +87,6 @@ func TestSkillResourceMetadataUpstream(t *testing.T) {
 			requireSkillMetadata(t, infos, filepath.Join(bases[i], "skills", name, "SKILL.md"), "auto", "project", bases[i])
 		}
 	})
-}
-
-func TestSkillMetadataUsesFilesWithoutChangingConfigBundlePaths(t *testing.T) {
-	f := newSkillMetadataFixture(t)
-	dir := filepath.Join(f.agent, "skills", "my-skill")
-	file := filepath.Join(dir, "SKILL.md")
-	writeSkillMetadataFile(t, file, "---\nname: test-skill\ndescription: A test skill\n---\nContent")
-	if err := f.settings.SetSkillPaths([]string{"skills"}); err != nil {
-		t.Fatal(err)
-	}
-	// Original package-manager.test.ts:125 input resolves the entry file, not its bundle directory.
-	infos := resourceSourceInfoProvider(f.cwd, f.agent, f.settings, Args{})()
-	requireSkillMetadata(t, infos, file, "local", "user", "")
-	relative, err := filepath.Rel(f.agent, infos[file].Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Printf("SKILL_METADATA %s\n", filepath.ToSlash(relative))
-	items, err := collectConfigResourceItems(f.cwd, f.agent, f.settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range items {
-		if item.ResourceType == tui.ResourceSkills {
-			if item.Path != dir {
-				t.Fatalf("config bundle path changed: %+v", item)
-			}
-			return
-		}
-	}
-	t.Fatal("config skill entry missing")
 }
 
 func TestExplicitSkillFileMetadataWinsOverAutomaticBundle(t *testing.T) {

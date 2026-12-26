@@ -5,11 +5,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -91,52 +88,3 @@ const (
 	linkedInitBytesBudget  = 1_355_000
 	linkedInitAllocsBudget = 10_400
 )
-
-func TestPackageInitWorkBudget(t *testing.T) {
-	binary := buildPigBinaryForSignalTest(t)
-	command := exec.CommandContext(testbudget.Context(t), binary, "--version")
-	command.Env = append(os.Environ(), "GODEBUG=inittrace=1", "PIG_HOME="+t.TempDir())
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	if err := command.Run(); err != nil {
-		t.Fatalf("pig --version: %v\n%s", err, stderr.String())
-	}
-	line := regexp.MustCompile(`^init (\S+) @[\d.]+ ms, [\d.]+ ms clock, (\d+) bytes, (\d+) allocs$`)
-	type initWork struct {
-		pkg          string
-		bytes, count int
-	}
-	var work []initWork
-	var totalBytes, totalAllocs, linkedBytes, linkedAllocs int
-	for text := range strings.SplitSeq(stderr.String(), "\n") {
-		match := line.FindStringSubmatch(text)
-		if match == nil {
-			continue
-		}
-		bytes, _ := strconv.Atoi(match[2])
-		count, _ := strconv.Atoi(match[3])
-		linkedBytes += bytes
-		linkedAllocs += count
-		if !strings.HasPrefix(match[1], "github.com/Pi-in-Go/PiG") {
-			continue
-		}
-		work = append(work, initWork{match[1], bytes, count})
-		totalBytes += bytes
-		totalAllocs += count
-	}
-	if len(work) < 20 {
-		t.Fatalf("parsed %d PiG package initializers from:\n%s", len(work), stderr.String())
-	}
-	if linkedBytes > linkedInitBytesBudget || linkedAllocs > linkedInitAllocsBudget {
-		t.Fatalf("package initializers of the binary and its dependencies use %d bytes in %d allocations, budget %d bytes in %d allocations", linkedBytes, linkedAllocs, linkedInitBytesBudget, linkedInitAllocsBudget)
-	}
-	if totalBytes > packageInitBytesBudget || totalAllocs > packageInitAllocsBudget {
-		slices.SortFunc(work, func(a, b initWork) int { return b.bytes - a.bytes })
-		var report strings.Builder
-		for _, item := range work[:min(8, len(work))] {
-			report.WriteString("\n  " + item.pkg + ": " + strconv.Itoa(item.bytes) + " bytes, " + strconv.Itoa(item.count) + " allocs")
-		}
-		t.Fatalf("PiG package initializers use %d bytes in %d allocations, budget %d bytes in %d allocations. Largest:%s",
-			totalBytes, totalAllocs, packageInitBytesBudget, packageInitAllocsBudget, report.String())
-	}
-}

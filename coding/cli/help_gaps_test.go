@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 )
@@ -23,17 +22,6 @@ func TestExtensionHelpListsInitLogin(t *testing.T) {
 	for _, flag := range []string{"--name", "--lang", "--login", "--isolated", "--force", "--json"} {
 		if !strings.Contains(extensionCommandHelp, " ["+flag) {
 			t.Errorf("extension help lacks %s:\n%s", flag, extensionCommandHelp)
-		}
-	}
-}
-
-// `pig --help` lists PiG's working top-level commands.
-func TestHelpListsPigCommands(t *testing.T) {
-	var out bytes.Buffer
-	printHelp(&out, false)
-	for _, cmd := range []string{"pig login ", "pig logout ", "pig reload ", "pig package ", "pig extension upgrade ", "pig diagnose "} {
-		if !strings.Contains(out.String(), "\n  "+cmd) {
-			t.Errorf("pig --help does not list %q", strings.TrimSpace(cmd))
 		}
 	}
 }

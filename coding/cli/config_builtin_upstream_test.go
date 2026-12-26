@@ -4,58 +4,10 @@ package cli
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/Pi-in-Go/PiG/internal/codingagent"
 	"github.com/Pi-in-Go/PiG/tui"
 )
-
-// Ports .upstream/v0.99.1/packages/coding-agent/test/package-command-paths.test.ts:529-553 ("toggles built-in extensions in config
-// global mode"): the Built-in group lists each built-in extension by name, and toggling writes `-builtin:<name>` then
-// `+builtin:<name>` to the user settings.
-func TestUpstreamConfigTogglesBuiltinExtensionsInGlobalMode(t *testing.T) {
-	_, cwd, agentDir := resourceExtensionFixture(t)
-	sm := codingagent.NewSettingsManagerWithProjectTrust(cwd, agentDir, true)
-	selector, err := newScopedConfigSelector(cwd, agentDir, sm, sm, false, true, []string{"llama.cpp", "mcp"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rendered := strings.Join(selector.Render(80), "\n")
-	if !strings.Contains(rendered, "Built-in") || !strings.Contains(rendered, "llama.cpp") {
-		t.Fatalf("selector does not list the built-in extensions:\n%s", rendered)
-	}
-	selector.HandleInput(" ")
-	if got := sm.GetGlobalSettings().Extensions; !slices.Equal(got, []string{"-builtin:llama.cpp"}) {
-		t.Fatalf("after the first toggle extensions = %q, want [-builtin:llama.cpp]", got)
-	}
-	selector.HandleInput(" ")
-	if got := sm.GetGlobalSettings().Extensions; !slices.Equal(got, []string{"+builtin:llama.cpp"}) {
-		t.Fatalf("after the second toggle extensions = %q, want [+builtin:llama.cpp]", got)
-	}
-}
-
-// Ports .upstream/v0.99.1/packages/coding-agent/test/package-command-paths.test.ts:555-588 ("cycles project built-in extension
-// overrides in config local mode"): a project override of a globally disabled built-in cycles inherit, `+builtin:mcp`,
-// `-builtin:mcp`, inherit, and never writes the bare path (config-selector.ts:688-690).
-func TestUpstreamConfigCyclesProjectBuiltinExtensionOverridesInLocalMode(t *testing.T) {
-	_, cwd, agentDir := resourceExtensionFixture(t)
-	global := codingagent.NewSettingsManagerWithProjectTrust(cwd, agentDir, false)
-	if err := global.SetExtensionPaths([]string{"-builtin:mcp"}); err != nil {
-		t.Fatal(err)
-	}
-	sm := codingagent.NewSettingsManagerWithProjectTrust(cwd, agentDir, true)
-	selector, err := newScopedConfigSelector(cwd, agentDir, global, sm, true, true, []string{"mcp"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range [][]string{{"+builtin:mcp"}, {"-builtin:mcp"}, {}} {
-		selector.HandleInput(" ")
-		if got := sm.GetProjectSettings().Extensions; !slices.Equal(got, want) && !(len(got) == 0 && len(want) == 0) {
-			t.Fatalf("project extensions = %q, want %q", got, want)
-		}
-	}
-}
 
 // Ports .upstream/v0.99.1/packages/coding-agent/src/core/package-manager.ts:190-198 (resourcePrecedenceRank): built-in extensions
 // load after file and package extensions, whichever scope enables them.

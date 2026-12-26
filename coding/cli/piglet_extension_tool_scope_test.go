@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,16 +8,11 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/Pi-in-Go/PiG/internal/codingagent/tools"
-	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
 // scopeProvider is an OpenAI-compatible endpoint that records the tool names of each request it receives.
@@ -214,161 +208,5 @@ func killAndWait(cmd *exec.Cmd) func() {
 	return func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-	}
-}
-
-// firstRequestTools starts pig in the given mode with the fixture Piglet, and returns the tool names of the first model
-// request. The run ends once the provider has seen it.
-func firstRequestTools(t *testing.T, provider *scopeProvider, home, piglet, mode string) []string {
-	t.Helper()
-	return firstRequestToolsIn(t, provider, home, filepath.Dir(piglet), mode, "--piglet", filepath.Join(piglet, "piglet.yaml"))
-}
-
-// firstRequestToolsIn starts pig in the given mode in dir with the launch arguments, and returns the tool names of the
-// first model request. The launch loads scoped.mjs, whose name in the interactive startup listing marks readiness.
-func firstRequestToolsIn(t *testing.T, provider *scopeProvider, home, dir, mode string, launch ...string) []string {
-	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is required for the extension fixture: %v", err)
-	}
-	// A version-manager shim of node needs the real HOME; the run gets a private one.
-	if resolved, err := exec.Command(node, "-p", "process.execPath").Output(); err == nil {
-		node = strings.TrimSpace(string(resolved))
-	}
-	args := append(slices.Clone(launch), "--no-session", "--offline", "--no-context-files", "--model", "fake/fake")
-	switch mode {
-	case "print":
-		args = append(args, "--print", "hi")
-	case "json":
-		args = append(args, "--mode", "json", "hi")
-	case "rpc":
-		args = append(args, "--mode", "rpc")
-	case "interactive":
-	default:
-		t.Fatalf("unknown mode %q", mode)
-	}
-	// An existing settings.json skips the first-time setup dialog (D88) in interactive mode.
-	if err := os.MkdirAll(filepath.Join(home, "agent"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "agent", "settings.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(buildPigBinaryForSignalTest(t), args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "PIG_HOME="+filepath.Join(home, ".pig"), "PIG_CODING_AGENT_DIR="+filepath.Join(home, "agent"),
-		"PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"), "PI_OFFLINE=1", "PI_TELEMETRY=0", "PI_SKIP_VERSION_CHECK=1", "TERM=xterm-256color")
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	var stop func()
-	// Every goroutine that reads pig's output is joined before the run returns, after stop ended pig and closed its output.
-	var readers sync.WaitGroup
-	defer readers.Wait()
-	defer func() {
-		if stop != nil {
-			stop()
-		}
-	}()
-	var terminal *terminalDriver
-	switch mode {
-	case "rpc":
-		stdin, err := cmd.StdinPipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		stdout, err := cmd.StdoutPipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = stdin.Close() }()
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		stop = killAndWait(cmd)
-		// The command loop answers get_state only after the extensions are loaded and the Piglet has scoped their tools; the prompt follows that response.
-		_, _ = io.WriteString(stdin, `{"id":"ready","type":"get_state"}`+"\n")
-		readers.Go(func() {
-			reader := bufio.NewReader(stdout)
-			prompted := false
-			for {
-				line, err := reader.ReadString('\n')
-				if !prompted && strings.Contains(line, `"id":"ready"`) && strings.Contains(line, `"success":true`) {
-					prompted = true
-					_, _ = io.WriteString(stdin, `{"type":"prompt","message":"hi"}`+"\n")
-				}
-				if err != nil {
-					return
-				}
-			}
-		})
-	case "interactive":
-		terminal = startTerminalDriver(t, cmd)
-		stop = terminal.close
-	default:
-		cmd.Stdin = nil
-		stdout, err := cmd.StdoutPipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		stop = killAndWait(cmd)
-		readers.Go(func() { _, _ = io.Copy(io.Discard, bufio.NewReader(stdout)) })
-	}
-	ctx := testbudget.Context(t)
-	if terminal != nil {
-		// The startup listing names every loaded extension, which happens after the Piglet has scoped their tools; the prompt follows it.
-		if err := waitUntil(ctx, provider, terminal, func() bool { return terminal.shows("scoped.mjs") }); err != nil {
-			t.Fatalf("no model request in %s mode: %v before the startup listing\nstderr:\n%s\nscreen:\n%s", mode, err, stderr.String(), tools.StripANSI([]byte(terminal.String())))
-		}
-		terminal.send("hi\r")
-	}
-	if err := waitUntil(ctx, provider, terminal, func() bool { _, ok := provider.first(); return ok }); err != nil {
-		screen := ""
-		if terminal != nil {
-			screen = string(tools.StripANSI([]byte(terminal.String())))
-		}
-		t.Fatalf("no model request in %s mode: %v\nstderr:\n%s\nscreen:\n%s", mode, err, stderr.String(), screen)
-	}
-	names, _ := provider.first()
-	return names
-}
-
-// A Piglet extension entry's `tools` list scopes that extension's tools in every mode. Pi binds getAllTools,
-// getActiveTools and setActiveTools to the session in every mode (agent-session.ts _bindExtensionCore), and the Piglet
-// scopes through them. Print and JSON mode reported the tool's provenance object as a built-in and offered scoped_tool
-// to the model although the entry declared `tools: []`; RPC mode resolved the owner itself, and interactive mode reads
-// the runner's per-tool source.
-func TestPigletExtensionToolsScopeInEveryMode(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the pig binary and starts Node extensions")
-	}
-	t.Parallel()
-	for _, mode := range []string{"print", "json", "rpc", "interactive"} {
-		t.Run(mode, func(t *testing.T) {
-			for _, test := range []struct {
-				name, tools string
-				offered     bool
-			}{
-				{"an empty list hides the extension's tool", "    tools: []\n", false},
-				{"a list naming the tool keeps it", "    tools: [scoped_tool]\n", true},
-				{"a list naming another tool hides it", "    tools: [other_tool]\n", false},
-				{"no list keeps it", "", true},
-			} {
-				t.Run(test.name, func(t *testing.T) {
-					provider := newScopeProvider(t)
-					home, piglet := scopeFixture(t, provider, test.tools)
-					names := firstRequestTools(t, provider, home, piglet, mode)
-					if !slices.Contains(names, "read") {
-						t.Errorf("built-in tools stay: offered %v", names)
-					}
-					if got := slices.Contains(names, "scoped_tool"); got != test.offered {
-						t.Errorf("scoped_tool offered = %t, want %t: %v", got, test.offered, names)
-					}
-				})
-			}
-		})
 	}
 }

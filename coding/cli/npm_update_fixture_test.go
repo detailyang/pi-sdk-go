@@ -40,25 +40,6 @@ func runLoggingManager(log string) int {
 // Copies of this test binary play both of its programs there.
 const npmUpdateFixtureRootEnv = "PIG_TEST_NPM_UPDATE_ROOT"
 
-// runNpmUpdateFixture runs the program this binary was copied to be: pig runs
-// `pig update`, and npm answers `npm root -g` and replaces the launcher under
-// root on install.
-// It reports false for any other name.
-func runNpmUpdateFixture(root string) (int, bool) {
-	exe, err := os.Executable()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "npm update fixture:", err)
-		return 2, true
-	}
-	switch strings.TrimSuffix(strings.ToLower(filepath.Base(exe)), ".exe") {
-	case "pig":
-		return runSelfUpdate(false), true
-	case "npm":
-		return runFakeNpm(root, os.Args[1:]), true
-	}
-	return 0, false
-}
-
 // npmNestedPlatformPackageDir is where a global npm install puts the platform
 // package that holds pig.exe: nested inside the launcher package under root,
 // the global node_modules.

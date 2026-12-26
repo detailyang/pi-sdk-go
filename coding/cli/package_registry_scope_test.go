@@ -42,51 +42,6 @@ func TestNpmMetadataLookupScope(t *testing.T) {
 	}
 }
 
-// Pi package-manager.ts:1150-1164 checks metadata before installation; lookup failures retain its install fallback.
-func TestPackageUpdatePerformsScopedMetadataLookup(t *testing.T) {
-	for _, local := range []bool{false, true} {
-		for _, tc := range []struct {
-			name, response string
-			install        bool
-		}{
-			{"same", `"1.0.0"`, false},
-			{"older", `"0.9.0"`, false},
-			{"newer", `"2.0.0"`, true},
-			{"bad-response", `{}`, true},
-		} {
-			t.Run(fmt.Sprintf("%s/project=%t", tc.name, local), func(t *testing.T) {
-				cwd, sm, record := npmMetadataFixture(t, "npm", local)
-				t.Chdir(cwd)
-				t.Setenv("NPM_METADATA_RESPONSE", tc.response)
-				if local {
-					if err := codingagent.NewProjectTrustStore(sm.AgentDir()).Set(cwd, new(true)); err != nil {
-						t.Fatal(err)
-					}
-				}
-				_, stderr, code := captureStdoutStderr(t, func() int { return runPackageCommand([]string{"update", "npm:fake-package"}) })
-				if code != 0 {
-					t.Fatalf("update exit=%d stderr=%s", code, stderr)
-				}
-				calls := readMetadataCalls(t, record)
-				wantDir := filepath.Join(sm.AgentDir(), "npm")
-				if local {
-					wantDir = cwd
-				}
-				wantCalls := 1
-				if tc.install {
-					wantCalls++
-				}
-				if len(calls) != wantCalls || !slices.Contains(calls[0].Args, "view") || canonicalTestPath(t, calls[0].CWD) != canonicalTestPath(t, wantDir) {
-					t.Fatalf("calls = %#v, want lookup from %s followed by install=%t", calls, wantDir, tc.install)
-				}
-				if tc.install && !slices.Contains(calls[1].Args, "install") {
-					t.Fatalf("lookup must finish before install: %#v", calls)
-				}
-			})
-		}
-	}
-}
-
 func TestPackageMetadataOfflinePolicy(t *testing.T) {
 	// Pi package-manager.ts:53-57 treats only 1, true and yes as offline; values are not trimmed.
 	for _, tc := range []struct {

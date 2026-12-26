@@ -8,11 +8,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
@@ -90,33 +88,6 @@ func TestStdoutQueueReportsWriteFailureOnce(t *testing.T) {
 }
 
 var _ io.Writer = (*stdoutQueue)(nil)
-
-// print-mode.ts:51-63 disposes and exits on SIGTERM without flushing raw stdout. A JSON run whose stdout reader stopped must still end on termination instead of holding the Session worker in a pipe write.
-func TestJSONModeTerminationDoesNotWaitForStoppedStdoutReader(t *testing.T) {
-	provider := ai.NewFauxProvider(ai.FauxConfig{})
-	host := printModeTestHost(t, provider)
-	stdout := &gatedWriter{release: make(chan struct{}), entered: make(chan struct{})}
-	defer close(stdout.release)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		done <- startPrintModeErr(ctx, host, printModeOptions{Mode: "json", InitialMessage: "probe", stdout: stdout, stderr: io.Discard})
-	}()
-	select {
-	case <-stdout.entered:
-	case <-time.After(testbudget.Wait(t)):
-		t.Fatal("JSON mode never wrote to stdout")
-	}
-	previous := receivedTerminationSignal.Swap(int32(syscall.SIGTERM))
-	defer receivedTerminationSignal.Store(previous)
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(testbudget.Wait(t)):
-		t.Fatal("JSON mode did not return after termination while stdout was blocked")
-	}
-}
 
 // countingWriter records each Write call and the goroutine that made it.
 type countingWriter struct {

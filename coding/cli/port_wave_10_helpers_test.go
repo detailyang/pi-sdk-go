@@ -90,14 +90,6 @@ func packageCommandRealpath(t *testing.T, path string) string {
 	return resolved
 }
 
-// runPackageCommand is main.go's production dispatch for the upstream main/handlePackageCommand calls.
-func capturePackageCommand(t *testing.T, args ...string) (stdout, stderr string, code int) {
-	t.Helper()
-	stdout, stderr, code = captureStdoutStderr(t, func() int { return runPackageCommand(args) })
-	require.NotEqual(t, -1, code, "package command %q was not handled", args)
-	return stdout, stderr, code
-}
-
 // Resolve the executable behind a tool-manager shim before replacing HOME, as upstream retains process.execPath.
 func nodeExecutableForPackageCommand(t *testing.T) string {
 	t.Helper()

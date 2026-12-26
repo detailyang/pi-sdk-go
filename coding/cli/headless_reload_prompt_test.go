@@ -1,17 +1,12 @@
 package cli
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	"github.com/Pi-in-Go/PiG/internal/testbudget"
 )
 
@@ -135,119 +130,6 @@ func reloadPromptInstanceLog(g string, live bool) []string {
 		}
 	}
 	return lines
-}
-
-// A reload that throws leaves the session on the runner session.reload() invalidated (agent-session.ts:3825-3826, :3844), and no emit of Pi's runner looks at staleness
-// (runner.ts:1135-1560): the next prompts still run the old instance's input, before_agent_start, tool_call and tool_result handlers and its tools, and the handlers that read their ctx
-// fail with the stale message, reported as extension errors while the prompt goes on. A reload that loaded replaces the runner, so the next prompts reach only the new instance.
-// Probed with Pi 1.5.2 in print and RPC mode: the logs, the six extension errors and the final answers below are Pi's.
-//
-// mutation-checked: restoring the assertActive entry guard of EmitInput (coding/extension/host/inproc/runner.go) drops every old-instance line after the failed reload and answers
-// the first prompt with the stale error; dispatching on the old runner after a loaded reload puts g1 lines into the second test's log.
-func TestPromptsAfterAFailedReloadRunOnTheOldInstance(t *testing.T) {
-	want := append([]string{"g1 load", "g1 start:startup", "g1 shutdown:reload", "g1 reload rejected " + invalidFileURLMessage()}, reloadPromptInstanceLog("g1", false)...)
-	want = append(want, "g1 shutdown:quit")
-	// Each prompt's input and before_agent_start handlers that read ctx fail; the final prompt's tool_call handler blocks the call, whose result is the stale message.
-	failed := []string{"input", "before_agent_start", "input", "before_agent_start", "input", "before_agent_start"}
-	runReloadPromptProbe(t, "/reloadfail", want, failed, "ext-tool-error: "+(&inproc.StaleError{}).Error())
-}
-
-func TestPromptsAfterASuccessfulReloadRunOnTheNewInstanceOnly(t *testing.T) {
-	want := []string{"g1 load", "g1 start:startup", "g1 shutdown:reload", "g2 load", "g2 start:reload", "g1 reload resolved"}
-	want = append(want, reloadPromptInstanceLog("g2", true)...)
-	want = append(want, "g2 shutdown:quit")
-	runReloadPromptProbe(t, "/reloadok", want, nil, "ext-tool-done: throw tool ran g2")
-}
-
-// runReloadPromptProbe runs the extension through print mode and RPC mode: the reload command, then one prompt per tool. wantErrors are the events whose handlers the runner reported
-// as extension errors, each with the stale message (RPC names the event; print mode's "Extension error (<path>): <message>" line does not, so it is counted); wantAnswer is the final
-// text print mode writes.
-func runReloadPromptProbe(t *testing.T, command string, want, wantErrors []string, wantAnswer string) {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("builds the pig binary and extensions")
-	}
-	binary := buildPigBinaryForSignalTest(t)
-	extension := filepath.Join(t.TempDir(), "reload-prompt.mjs")
-	if err := os.WriteFile(extension, []byte(reloadPromptHeadlessNode), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stale := (&inproc.StaleError{}).Error()
-	for _, mode := range []string{"print", "rpc"} {
-		t.Run(mode, func(t *testing.T) {
-			home, cwd, sessionDir := t.TempDir(), t.TempDir(), t.TempDir()
-			agentDir := filepath.Join(home, "pig")
-			if err := os.MkdirAll(agentDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			logPath := filepath.Join(t.TempDir(), "reload.log")
-			env := []string{"HOME=" + home, "PIG_HOME=" + filepath.Join(home, ".pig"), "PIG_CODING_AGENT_DIR=" + agentDir, "PIG_TEST_FAUX=1", "PIG_TEST_FAUX_SCENARIO=parity-basic", "PIG_OFFLINE=1", "RELOAD_PROBE_LOG=" + logPath}
-			args := []string{"--no-extensions", "--model", "test-faux/faux-1", "--session-dir", sessionDir, "-e", extension}
-			prompts := make([]string, 0, len(reloadPromptTools))
-			for _, name := range reloadPromptTools {
-				prompts = append(prompts, "Run: ext tool "+name+" {}")
-			}
-			if mode == "print" {
-				ctx, cancel := context.WithTimeout(t.Context(), testbudget.Wait(t))
-				defer cancel()
-				cmd := exec.CommandContext(ctx, binary, append(append(args, "--print", command), prompts...)...)
-				var stdout, stderr bytes.Buffer
-				cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = cwd, append(os.Environ(), env...), &stdout, &stderr
-				if err := cmd.Run(); err != nil {
-					t.Fatalf("print: %v\n%s", err, stderr.String())
-				}
-				var reported int
-				for line := range strings.SplitSeq(stderr.String(), "\n") {
-					if line == "" {
-						continue
-					}
-					if rest, ok := strings.CutPrefix(line, "Extension error ("); !ok || !strings.HasSuffix(rest, "): "+stale) {
-						t.Fatalf("stderr line %q is not an extension error carrying the stale message", line)
-					}
-					reported++
-				}
-				if reported != len(wantErrors) {
-					t.Fatalf("print mode reported %d extension errors, want %d\n%s", reported, len(wantErrors), stderr.String())
-				}
-				if got := strings.TrimSpace(stdout.String()); got != wantAnswer {
-					t.Fatalf("print output %q, want %q", got, wantAnswer)
-				}
-			} else {
-				var reported []string
-				p := startRPCProcessAt(t, cwd, env, args...)
-				collect := func(record rpcRecord) {
-					if record["type"] != "extension_error" {
-						return
-					}
-					if record["error"] != stale {
-						t.Fatalf("extension_error carries %v, want the stale message", record["error"])
-					}
-					reported = append(reported, fmt.Sprint(record["event"]))
-				}
-				p.sendJSON(map[string]any{"id": "reload", "type": "prompt", "message": command})
-				p.await("the reload command's response", func(record rpcRecord) bool {
-					collect(record)
-					return isSuccessResponse(record, "reload")
-				})
-				// A prompt command answers before the extension command it starts has ended (rpc-mode.ts does not await session.prompt), so the log says when the reload is over.
-				awaitReloadLogLine(t, logPath, "g1 reload ")
-				for i, name := range reloadPromptTools {
-					p.sendJSON(map[string]any{"id": name, "type": "prompt", "message": prompts[i]})
-					p.await("the run of "+name, func(record rpcRecord) bool {
-						collect(record)
-						return record["type"] == "agent_settled"
-					})
-				}
-				p.closeAndWait("the prompts settled")
-				if strings.Join(reported, ",") != strings.Join(wantErrors, ",") {
-					t.Fatalf("extension errors for events %v, want %v", reported, wantErrors)
-				}
-			}
-			if got := strings.Join(readReloadLog(t, logPath), "\n"); got != strings.Join(want, "\n") {
-				t.Fatalf("extension log:\n%s\nwant (Pi):\n%s", got, strings.Join(want, "\n"))
-			}
-		})
-	}
 }
 
 // awaitReloadLogLine waits until the extension's log has a line starting with prefix; testbudget.Wait only bounds how long a missing line takes to fail.

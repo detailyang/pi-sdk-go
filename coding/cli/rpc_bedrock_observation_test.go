@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -44,58 +43,6 @@ type bedrockRPCInputs struct {
 	Bodies     map[string][]string `json:"bodies"`
 	LaterBody  string              `json:"laterBody"`
 	Deliveries []string
-}
-
-// TestRPCBedrockConverseStreamObservation runs the real pig binary in --mode rpc against one loopback Bedrock ConverseStream server and compares the first assistant message_start (the start state) with Pi 0.87.1's for every shape and delivery of the oracle, run after run. With -rpc33-bedrock-full it compares every record of that message.
-// The oracle's HTTP/1 rows apply: PiG's loopback connection is HTTP/1.1, and Pi's h1 and h2 rows are identical.
-// upstream: packages/coding-agent/src/modes/rpc/rpc-mode.ts:354-363; packages/ai/src/api/bedrock-converse-stream.ts;
-// oracle: coding/testdata/rpc33-observation/providers/bedrock-converse-stream/probe.mjs.
-func TestRPCBedrockConverseStreamObservation(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds and runs the pig binary")
-	}
-	t.Parallel()
-	var oracle bedrockRPCOracleFile
-	var inputs bedrockRPCInputs
-	for name, target := range map[string]any{"pi.json": &oracle, "inputs.json": &inputs} {
-		data, err := os.ReadFile(filepath.Join(bedrockRPCOracleDir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(data, target); err != nil {
-			t.Fatal(err)
-		}
-	}
-	bin := buildPigBinaryForSignalTest(t)
-	cases := 0
-	for _, c := range oracle.RPC {
-		if c.HTTP != "h1" {
-			continue
-		}
-		cases++
-		t.Run(c.Shape+"/"+c.Delivery, func(t *testing.T) {
-			records := firstBedrockAssistantMessage(t, c.Events)
-			if !*bedrockRPCFull {
-				records = records[:1]
-			}
-			want := canonicalBedrockRPC(t, records)
-			var failures atomic.Int32
-			runBedrockPool(*bedrockRPCRuns, 8, func(run int) {
-				got := runBedrockRPCOnce(t, bin, &inputs, c.Shape, c.Delivery, len(records))
-				if !reflect.DeepEqual(got, want) && failures.Add(1) == 1 {
-					wantJSON, _ := json.MarshalIndent(want, "", "  ")
-					gotJSON, _ := json.MarshalIndent(got, "", "  ")
-					t.Errorf("run %d differs from Pi\nPi:\n%s\nGo:\n%s", run, wantJSON, gotJSON)
-				}
-			})
-			if n := failures.Load(); n != 0 {
-				t.Errorf("%d of %d runs differ from Pi", n, *bedrockRPCRuns)
-			}
-		})
-	}
-	if cases != 12 {
-		t.Fatalf("oracle has %d HTTP/1 cases; 4 shapes and 3 deliveries require 12", cases)
-	}
 }
 
 // runBedrockPool calls fn for runs 0 through n-1, at most workers at a time, and returns when every call has ended. Each call has its

@@ -3,7 +3,6 @@ package cli
 import (
 	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,76 +16,6 @@ import (
 var updatePigletInventory = flag.Bool("update-piglet-inventory", false, "rewrite testdata/piglet-inventory from the shipped Piglets")
 
 const pigletInventoryDir = "testdata/piglet-inventory"
-
-// TestShippedPigletInventory pins, for every shipped Piglet (a manifest under piglets/ with a release block), exactly
-// which built-in tools, slash commands, built-in extensions, model APIs and features it exposes, and the extensions,
-// tools allow-list and discovery it selects. A strip is opt-in (D92): an ID is stripped only when the Piglet's strip
-// list names it, never because discovery is empty. The built-in states come from the production startup build of the
-// resolved Piglet (applyPigletStrip, then buildResources and buildSession), so a strip list, a resolver or a startup
-// change that removes or adds anything shows as a diff against the reviewed inventory. TestStripLeakGate proves that a
-// stripped ID leaves every surface; this test pins which IDs each shipped Piglet strips.
-//
-// Regenerate after a reviewed change: go test ./coding/cli -run '^TestShippedPigletInventory$' -update-piglet-inventory
-func TestShippedPigletInventory(t *testing.T) {
-	if pigstrip.Active() {
-		t.Skip("this build compiles built-ins out; the inventory is of Stock PiG running each Piglet")
-	}
-	root := testenv.ModuleRoot(t)
-	manifests, err := filepath.Glob(filepath.Join(root, "piglets", "*", "*.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	shipped := map[string]bool{}
-	for _, path := range manifests {
-		parsed, err := piglet.Parse(path)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		if parsed.Release == nil {
-			continue
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		shipped[parsed.Name] = true
-		t.Run(parsed.Name, func(t *testing.T) {
-			got := shippedPigletInventory(t, path, filepath.ToSlash(rel))
-			golden := filepath.Join(pigletInventoryDir, parsed.Name+".txt")
-			if *updatePigletInventory {
-				if err := os.MkdirAll(pigletInventoryDir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			want, err := os.ReadFile(golden)
-			if err != nil {
-				t.Fatalf("shipped Piglet %s has no reviewed inventory (%v); review this one and regenerate with -update-piglet-inventory:\n%s", parsed.Name, err, got)
-			}
-			if string(want) != got {
-				t.Fatalf("shipped Piglet %s exposes a different inventory than %s; review the change and regenerate with -update-piglet-inventory\n%s", parsed.Name, golden, lineDiff(string(want), got))
-			}
-		})
-	}
-	if len(shipped) == 0 {
-		t.Fatal("no shipped Piglet under piglets/; the inventory would pass vacuously")
-	}
-	if *updatePigletInventory {
-		return
-	}
-	entries, err := os.ReadDir(pigletInventoryDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if name, ok := strings.CutSuffix(entry.Name(), ".txt"); !ok || !shipped[name] {
-			t.Errorf("%s/%s pins no shipped Piglet; remove it", pigletInventoryDir, entry.Name())
-		}
-	}
-}
 
 // shippedPigletInventory renders the inventory of the Piglet at path as the reviewed text form.
 func shippedPigletInventory(t *testing.T, path, rel string) string {

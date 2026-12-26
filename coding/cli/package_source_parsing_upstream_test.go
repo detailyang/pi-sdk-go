@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -12,38 +10,6 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/source"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
 )
-
-// package-manager.ts:1446-1470 treats every unprefixed, non-Git spelling as a local source, even when it does not exist.
-func TestPackageBareSourcesNeverInvokeNpm(t *testing.T) {
-	for _, input := range []string{"github.com/user/repo", "demo", "@scope/pkg"} {
-		t.Run(input, func(t *testing.T) {
-			cwd, dir := physicalTempDir(t), t.TempDir()
-			t.Chdir(cwd)
-			t.Setenv("PIG_HOME", t.TempDir())
-			t.Setenv("PIG_CODING_AGENT_DIR", dir)
-			node, err := exec.LookPath("node")
-			if err != nil {
-				t.Fatal(err)
-			}
-			marker := filepath.Join(cwd, "npm-called")
-			script := filepath.Join(cwd, "npm.mjs")
-			if err := os.WriteFile(script, []byte("import{writeFileSync}from'node:fs';writeFileSync("+fmt.Sprintf("%q", marker)+",'called');"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			sm := codingagent.NewSettingsManager(cwd, dir)
-			if err := sm.SetNpmCommand([]string{node, script}); err != nil {
-				t.Fatal(err)
-			}
-			stdout, stderr, code := captureStdoutStderr(t, func() int { return runPackageCommand([]string{"install", input}) })
-			if code != 1 || stdout != "Installing "+input+"...\n" || stderr != "Error: Path does not exist: "+filepath.Join(cwd, input)+"\n" {
-				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
-			}
-			if _, err := os.Stat(marker); !os.IsNotExist(err) {
-				t.Fatalf("npm executed for local source: %v", err)
-			}
-		})
-	}
-}
 
 func TestPackageHTTPSParsingOriginal(t *testing.T) {
 	for _, tc := range []struct {

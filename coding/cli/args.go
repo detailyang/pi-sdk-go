@@ -4,15 +4,12 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/Pi-in-Go/PiG/internal/lazyregexp"
 
 	"github.com/Pi-in-Go/PiG/coding"
-	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
-	"github.com/Pi-in-Go/PiG/internal/jsstring"
 	"github.com/Pi-in-Go/PiG/tui/widthx"
 )
 
@@ -180,27 +177,6 @@ var validThinkingLevels = map[string]bool{
 type argDiagnostic struct {
 	Type    string
 	Message string
-}
-
-// reportArgDiagnostics writes diagnostics like Pi main.ts: red "Error: " and
-// yellow "Warning: " lines on stderr, colored only for a terminal. It reports
-// whether any diagnostic is an error, which exits with status 1.
-func reportArgDiagnostics(w io.Writer, diagnostics []argDiagnostic, color bool) bool {
-	hasError := false
-	for _, diagnostic := range diagnostics {
-		label, sgr := "Warning: ", "\x1b[33m"
-		if diagnostic.Type == "error" {
-			writeCLIError(w, diagnostic.Message, color)
-			hasError = true
-			continue
-		}
-		text := label + diagnostic.Message
-		if color {
-			text = codingagent.ChalkApply(sgr, "\x1b[39m", text)
-		}
-		_, _ = fmt.Fprintln(w, text) // Best effort: stderr has no fallback channel.
-	}
-	return hasError
 }
 
 // sessionNameFromFlags preserves omission and applies JavaScript name normalization only when the selected CLI route needs a Session.
@@ -531,76 +507,7 @@ func (f Args) extensionFlagValues() []coding.ExtensionFlagValue {
 // extensionFlagsNote is the help paragraph Pi's printHelp follows with the "Extension CLI Flags:" section (args.ts:333).
 const extensionFlagsNote = "Extensions can register additional flags (e.g., --plan from plan-mode extension).\n\n"
 
-// printHelp prints Pi's --help rendered with PiG's identity
-// (automation/gen/gen-help.sh), with PiG's commands after Pi's. Section headers are
-// bold on a terminal, as chalk.bold renders them. Registered extension flags
-// follow the extension note, as upstream printHelp(extensionFlags) lists them.
-// Under a strip, the entries of stripped built-ins are left out (stripHelp).
-func printHelp(w io.Writer, color bool, extensionFlags ...extension.ExtensionFlag) {
-	sections := strings.SplitAfter(upstreamHelp, "\n\n")
-	var out strings.Builder
-	for _, section := range sections {
-		if section == extensionFlagsNote && len(extensionFlags) > 0 {
-			out.WriteString(strings.TrimSuffix(section, "\n"))
-			out.WriteString(extensionFlagsHelp(extensionFlags))
-			out.WriteString("\n\n")
-			continue
-		}
-		out.WriteString(section)
-		if strings.HasPrefix(section, "Commands:\n") {
-			out.WriteString(pigCommands)
-		}
-	}
-	text := stripHelp(out.String())
-	if color {
-		lines := strings.Split(text, "\n")
-		for i, line := range lines {
-			if helpHeader.MatchString(line) {
-				lines[i] = codingagent.ChalkApply("\x1b[1m", "\x1b[22m", line)
-			}
-		}
-		if name, rest, ok := strings.Cut(lines[0], " - "); ok {
-			lines[0] = "\x1b[1m" + name + "\x1b[22m - " + rest
-		}
-		text = strings.Join(lines, "\n")
-	}
-	_, _ = io.WriteString(w, text)
-}
-
 var helpHeader = lazyregexp.New(`^[A-Z][A-Za-z ]*:$`)
-
-// extensionFlagsHelp ports upstream printHelp's extensionFlagsText (args.ts:262-271): the flag column pads to 30 UTF-16 units without truncation, and a flag without a description names its extension.
-func extensionFlagsHelp(flags []extension.ExtensionFlag) string {
-	var out strings.Builder
-	out.WriteString("Extension CLI Flags:\n")
-	for i, flag := range flags {
-		if i > 0 {
-			out.WriteByte('\n')
-		}
-		name := "  --" + flag.Name
-		if flag.Type == extension.FlagString {
-			name += " <value>"
-		}
-		out.WriteString(name)
-		out.WriteString(strings.Repeat(" ", max(0, 30-len(jsstring.ToUTF16(name)))))
-		if flag.Description != "" {
-			out.WriteString(flag.Description)
-		} else {
-			out.WriteString("Registered by " + flag.ExtensionPath)
-		}
-	}
-	out.WriteByte('\n')
-	return out.String()
-}
-
-// extensionHelpFlags lists registered flags as upstream main.ts collects them for printHelp: extensions in load order, then each extension's flags in first-registration order.
-func extensionHelpFlags(exts []extension.Extension) []extension.ExtensionFlag {
-	var flags []extension.ExtensionFlag
-	for _, ext := range exts {
-		flags = append(flags, ext.RegisteredFlags()...)
-	}
-	return flags
-}
 
 // validateForkFlags mirrors upstream main.ts validateForkFlags: --fork
 // cannot be combined with --session, --continue, --resume or --no-session.

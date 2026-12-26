@@ -62,22 +62,6 @@ func resolveAppMode(mode string, print, stdinIsTTY, stdoutIsTTY bool) appMode {
 	}
 }
 
-// isPlainRuntimeMetadataCommand preserves stdout only for metadata without explicit mode/print options.
-// Ports packages/coding-agent/src/main.ts (lines 129-130).
-func isPlainRuntimeMetadataCommand(flags Args) bool {
-	return !flags.Print && !flags.modeSet && (flags.Help || flags.ListModelsAll || flags.ListModels != "")
-}
-
-// processAppMode resolves the app mode for this process's flags and standard
-// streams.
-// shouldRunFirstTimeSetup is PiG's first-time setup gate: an interactive start in the default agent directory (no
-// PIG_CODING_AGENT_DIR) that holds no settings.json, as Pi's shouldRunFirstTimeSetup requires (cli/startup-ui.ts:144-146).
-// Print, JSON and RPC modes never show it.
-// pig divergence (D88): Pi's gate also requires the official distribution and PI_EXPERIMENTAL.
-func shouldRunFirstTimeSetup(mode appMode, agentDirConfigured bool, agentDir string) bool {
-	return mode == appModeInteractive && !agentDirConfigured && !codingagent.SettingsFileExists(agentDir)
-}
-
 func processAppMode(flags Args) appMode {
 	return resolveAppMode(flags.Mode, flags.Print,
 		term.IsTerminal(int(os.Stdin.Fd())), term.IsTerminal(int(os.Stdout.Fd())))
@@ -241,13 +225,6 @@ func ensureReloadableExtensionHost(host *subprocess.Host, bridge *subprocess.UIB
 	host, bridge = newSubprocessExtensionHost(cwd, extension.ModeTUI, registry, nil, session)
 	setExtensionConfigLoader(host, nil, reloadConfigs)
 	return host, bridge
-}
-
-// loadSubprocessExtensions starts the already-resolved canonical extension set
-// and returns every extension that failed to load. Callers own the failure
-// policy: session startup exits on them as upstream main.ts does.
-func loadSubprocessExtensions(ctx context.Context, cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, configs []subprocess.ExtConfig, embedded []subprocess.EmbeddedCell, reloadConfigs func() []subprocess.ExtConfig) ([]extension.Extension, *subprocess.Host, *subprocess.UIBridge, []error) {
-	return loadFinalSubprocessExtensions(ctx, cwd, mode, registry, configs, embedded, reloadConfigs, nil, nil)
 }
 
 func loadFinalSubprocessExtensions(ctx context.Context, cwd string, mode extension.ExtensionMode, registry *codingagent.ModelRegistry, configs []subprocess.ExtConfig, embedded []subprocess.EmbeddedCell, reloadConfigs func() []subprocess.ExtConfig, preloaded *startupExtensionSet, beforeStart func(needsStagedSDK bool)) ([]extension.Extension, *subprocess.Host, *subprocess.UIBridge, []error) {

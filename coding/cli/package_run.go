@@ -19,23 +19,6 @@ type packageRun struct {
 	announce atomic.Bool
 }
 
-// newPackageRun is the run of a process in mode: capture and announce in interactive mode, inherit otherwise (main.ts:861-870).
-func newPackageRun(mode appMode) *packageRun {
-	if mode != appModeInteractive {
-		return nil
-	}
-	run := &packageRun{output: packagemanager.CommandOutputCapture}
-	run.announce.Store(true)
-	return run
-}
-
-// stopAnnouncing ends the stderr announcements: the TUI draws from now on (main.ts `announcePackageInstalls = false`).
-func (r *packageRun) stopAnnouncing() {
-	if r != nil {
-		r.announce.Store(false)
-	}
-}
-
 // progress is main.ts onPackageProgress: the message of each started operation on stderr, dimmed, while announcing.
 func (r *packageRun) progress() packagemanager.ProgressCallback {
 	if r == nil {

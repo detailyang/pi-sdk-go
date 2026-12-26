@@ -7,15 +7,9 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/subprocess"
 	"github.com/Pi-in-Go/PiG/internal/codingagent"
-	"github.com/Pi-in-Go/PiG/tui"
 )
 
 // Helpers that production no longer calls and that tests still exercise: they live in the test binary only.
-
-func newConfigSelector(cwd, agentDir string, sm *codingagent.SettingsManager) (*tui.ConfigSelectorComponent, error) {
-	global := codingagent.NewSettingsManagerWithOptions(cwd, agentDir, codingagent.SettingsManagerCreateOptions{ProjectTrusted: new(false)})
-	return newScopedConfigSelector(cwd, agentDir, global, sm, false, sm.IsProjectTrusted(), nil)
-}
 
 func pathToExtConfig(path string) (subprocess.ExtConfig, bool) {
 	configs := pathToExtConfigs(path)
