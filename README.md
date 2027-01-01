@@ -11,7 +11,7 @@ pi-sdk-go is a fork of [PiG](https://github.com/Pi-in-Go/PiG) trimmed down to th
 Keep the existing imports and set the replacement in the consuming module.
 
 ```go
-replace github.com/Pi-in-Go/PiG => github.com/detailyang/pi-sdk-go v0.1.0
+replace github.com/Pi-in-Go/PiG => github.com/detailyang/pi-sdk-go v0.2.0
 ```
 
 Call `cli.SetupEmbedding(cli.EmbedProcess{...})` once before starting sessions. Each `cli.EmbeddedSession` takes an absolute working directory, agent directory and its own environment. Pass streams to `cli.RunEmbeddedRPC` or a pseudo-terminal and resize channel to `cli.RunEmbeddedTerminal`. The caller owns the terminal. Both entry points run in the caller's process.
