@@ -147,22 +147,17 @@ func firstModelDefinitionFailure(providerID string, provider providerConfig) str
 func dropUncomposableProviders(config *modelsConfig) []string {
 	var failures []string
 	for providerID, provider := range config.Providers {
-		if provider.OAuth != nil && provider.OAuth.Kind != "" && provider.BaseURL == "" {
-			message := fmt.Sprintf("Provider %s: \"baseUrl\" is required when \"oauth\" is set.", providerID)
-			failures = append(failures, fmt.Sprintf("Provider %q: %s", providerID, message))
-			config.recordComposeFailure(providerID, message)
-			delete(config.Providers, providerID)
-			continue
+		var message string
+		switch {
+		case provider.OAuth != nil && provider.OAuth.Kind != "" && provider.BaseURL == "":
+			message = fmt.Sprintf("Provider %s: \"baseUrl\" is required when \"oauth\" is set.", providerID)
+		case len(provider.Models) == 0 && provider.BaseURL == "" && provider.Headers == nil && provider.Compat == nil && len(provider.ModelOverrides) == 0 && len(provider.ImageModelOverrides) == 0 && len(provider.ClassifierModelOverrides) == 0 && provider.APIKey == "" && provider.OAuth == nil && provider.AuthHeader == nil:
+			// upstream: provider-composer.ts applyModelsJson rejects a provider that configures nothing.
+			message = fmt.Sprintf("Provider %s: must specify \"baseUrl\", \"headers\", \"compat\", \"modelOverrides\", \"imageModelOverrides\", \"classifierModelOverrides\", or \"models\".", providerID)
+		default:
+			message = firstModelDefinitionFailure(providerID, provider)
 		}
-		// upstream: provider-composer.ts applyModelsJson rejects a provider that configures nothing.
-		if len(provider.Models) == 0 && provider.BaseURL == "" && provider.Headers == nil && provider.Compat == nil && len(provider.ModelOverrides) == 0 && provider.APIKey == "" && provider.OAuth == nil && provider.AuthHeader == nil {
-			message := fmt.Sprintf("Provider %s: must specify \"baseUrl\", \"headers\", \"compat\", \"modelOverrides\", or \"models\".", providerID)
-			failures = append(failures, fmt.Sprintf("Provider %q: %s", providerID, message))
-			config.recordComposeFailure(providerID, message)
-			delete(config.Providers, providerID)
-			continue
-		}
-		if message := firstModelDefinitionFailure(providerID, provider); message != "" {
+		if message != "" {
 			failures = append(failures, fmt.Sprintf("Provider %q: %s", providerID, message))
 			config.recordComposeFailure(providerID, message)
 			delete(config.Providers, providerID)
@@ -479,28 +474,31 @@ func (r *ModelRegistry) RefreshCatalogs(ctx context.Context, options CatalogRefr
 			}
 		})
 	}
-	wg.Go(func() {
-		defer crash.Recover()
+	r.nativeMu.Lock()
+	hasNative := r.nativeModels != nil
+	r.nativeMu.Unlock()
+	if hasNative {
+		wg.Go(func() {
+			defer crash.Recover()
 
-		native := r.refreshNativeModels(ctx, ai.ModelsRefreshOptions{AllowNetwork: new(options.AllowNetwork), Providers: options.Providers, Force: options.Force})
+			native := r.refreshNativeModels(ctx, ai.ModelsRefreshOptions{AllowNetwork: new(options.AllowNetwork), Providers: options.Providers, Force: options.Force})
+			mu.Lock()
+			defer mu.Unlock()
+			for _, id := range native.ErrorOrder {
+				result.Errors[id] = native.Errors[id]
+				result.errorOrder = append(result.errorOrder, id)
+			}
+		})
+	}
+	remote := r.refreshRemoteCatalogs(builtinCtx, ai.ModelsRefreshOptions{AllowNetwork: new(options.AllowNetwork), Providers: options.Providers, Force: options.Force})
+	if len(remote.ErrorOrder) > 0 {
 		mu.Lock()
-		defer mu.Unlock()
-		for _, id := range native.ErrorOrder {
-			result.Errors[id] = native.Errors[id]
-			result.errorOrder = append(result.errorOrder, id)
-		}
-	})
-	wg.Go(func() {
-		defer crash.Recover()
-
-		remote := r.refreshRemoteCatalogs(builtinCtx, ai.ModelsRefreshOptions{AllowNetwork: new(options.AllowNetwork), Providers: options.Providers, Force: options.Force})
-		mu.Lock()
-		defer mu.Unlock()
 		for _, id := range remote.ErrorOrder {
 			result.Errors[id] = remote.Errors[id]
 			result.errorOrder = append(result.errorOrder, id)
 		}
-	})
+		mu.Unlock()
+	}
 	wg.Wait()
 	maps.Copy(result.Errors, r.refreshNativeProviders(ctx, options.Providers, options.AllowNetwork, options.Force))
 	availability := r.reconcileAvailability(ctx, options.Providers, ai.ModelsRefreshResult{Aborted: ctx.Err() != nil, Errors: result.Errors, ErrorOrder: result.errorOrder})
@@ -570,11 +568,11 @@ func (r *ModelRegistry) readStoredCredential(ctx context.Context, providerID str
 	}
 	var credential *ai.Credential
 	// upstream: packages/ai/src/models.ts:refresh races credential reads against the operation signal while retaining the underlying work.
-	err := r.AwaitModelTasks(ctx, func(ctx context.Context) error {
+	err := r.awaitProviderTasks(ctx, []func(context.Context) error{func(ctx context.Context) error {
 		var err error
 		credential, err = storage.Read(ctx, providerID)
 		return err
-	})
+	}})
 	if err != nil {
 		return nil, ai.NewModelsError(ai.ModelsErrorAuth, "Credential store read failed for "+providerID, err)
 	}

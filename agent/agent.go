@@ -872,6 +872,7 @@ type AgentOptions struct {
 	// BeforeToolCall and AfterToolCall are Pi's single hook-function properties (agent.ts:201-207); BeforeToolCallHooks and AfterToolCallHooks are the Go hook lists, which run after them.
 	BeforeToolCall      BeforeToolCallFunc
 	AfterToolCall       AfterToolCallFunc
+	MissingToolError    MissingToolErrorFunc
 	BeforeToolCallHooks []BeforeToolCallHook
 	AfterToolCallHooks  []AfterToolCallHook
 	// PrepareToolResult processes the final extension-modified result before
@@ -957,6 +958,8 @@ type AgentOptions struct {
 	Identity *ai.ClientIdentity
 	// OnProviderStreamEvent is forwarded to every provider request. Mirrors upstream AgentOptions.onProviderStreamEvent (packages/agent/src/agent.ts:122).
 	OnProviderStreamEvent func(ctx context.Context, data any, model *ai.Model) error
+	// ProviderStreamEventWanted is the initial observer's per-event fast-path hint (ai.StreamOptions.ProviderStreamEventWanted). Replacing the observer clears it.
+	ProviderStreamEventWanted func() bool
 }
 
 // StreamFn starts one provider request for an already normalized transcript.
@@ -967,9 +970,10 @@ type StreamFn func(ctx context.Context, model *ai.Model, transcript ai.Transcrip
 //
 // Mirrors upstream packages/agent/src/agent.ts (class Agent).
 type Agent struct {
-	// BeforeToolCall and AfterToolCall are Pi's public hook properties (agent.ts:201-207). They start as the options' functions and may be assigned between runs; a run reads them when it starts.
-	BeforeToolCall BeforeToolCallFunc
-	AfterToolCall  AfterToolCallFunc
+	// BeforeToolCall, AfterToolCall, and MissingToolError are Pi's public hook properties (agent.ts:201-218). They start as the options' functions and may be assigned between runs; a run reads them when it starts.
+	BeforeToolCall   BeforeToolCallFunc
+	AfterToolCall    AfterToolCallFunc
+	MissingToolError MissingToolErrorFunc
 
 	opts AgentOptions
 	// validated remembers the history values every request of this agent has already validated.
@@ -1077,13 +1081,14 @@ func NewAgent(opts AgentOptions) (*Agent, error) {
 		opts.ToolExecution = ToolModeParallel
 	}
 	a := &Agent{
-		BeforeToolCall: opts.BeforeToolCall,
-		AfterToolCall:  opts.AfterToolCall,
-		opts:           opts,
-		validated:      ai.NewValidationMemo(),
-		timings:        NewRecorder(),
-		steeringQueue:  NewPendingMessageQueue(sm),
-		followUpQueue:  NewPendingMessageQueue(fm),
+		BeforeToolCall:   opts.BeforeToolCall,
+		AfterToolCall:    opts.AfterToolCall,
+		MissingToolError: opts.MissingToolError,
+		opts:             opts,
+		validated:        ai.NewValidationMemo(),
+		timings:          NewRecorder(),
+		steeringQueue:    NewPendingMessageQueue(sm),
+		followUpQueue:    NewPendingMessageQueue(fm),
 
 		beforeProviderHook: opts.OnPayload,
 		transformContext:   opts.TransformContext,
@@ -1715,11 +1720,12 @@ func (a *Agent) OnProviderStreamEvent() func(ctx context.Context, data any, mode
 	return a.opts.OnProviderStreamEvent
 }
 
-// SetOnProviderStreamEvent replaces the provider stream event observer for future runs.
+// SetOnProviderStreamEvent replaces the provider stream event observer for future runs and clears the previous observer's skip predicate.
 func (a *Agent) SetOnProviderStreamEvent(observe func(ctx context.Context, data any, model *ai.Model) error) {
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
 	a.opts.OnProviderStreamEvent = observe
+	a.opts.ProviderStreamEventWanted = nil
 }
 
 // IsStreaming returns true when the agent is actively in a Send/Continue loop.
@@ -2125,11 +2131,19 @@ func (a *toolCallArguments) WriteString(s string) (int, error) {
 func (a toolCallArguments) String() string { return string(a) }
 
 type pendingToolCall struct {
+	raw              ai.ToolCall
 	id               string
 	name             string
 	args             toolCallArguments
 	thoughtSignature string // encrypted reasoning context for replay
 	intent           string // extracted intent when tool declares IntentFieldProvider
+}
+
+func (c pendingToolCall) toolCall() AgentToolCall {
+	if c.raw.ID != "" || c.raw.Name != "" {
+		return c.raw
+	}
+	return AgentToolCall{ID: c.id, Name: c.name, ThoughtSignature: c.thoughtSignature}
 }
 
 // Ports packages/agent/src/agent-loop.ts (the stream consumption of streamAssistantResponse).
@@ -2418,7 +2432,7 @@ func newPendingToolCall(call ai.ToolCall) pendingToolCall {
 	if err != nil {
 		arguments = []byte("{}")
 	}
-	pending := pendingToolCall{id: call.ID, name: call.Name, thoughtSignature: call.ThoughtSignature}
+	pending := pendingToolCall{raw: call, id: call.ID, name: call.Name, thoughtSignature: call.ThoughtSignature}
 	// ArgumentsJSON returns bytes the call owns; the pending call keeps them, clipped so an append by a reader of the shared bytes copies.
 	pending.args = slices.Clip(arguments)
 	return pending

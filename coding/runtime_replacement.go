@@ -16,6 +16,7 @@ import (
 	"github.com/Pi-in-Go/PiG/coding/extension"
 	"github.com/Pi-in-Go/PiG/coding/extension/host/inproc"
 	icodingagent "github.com/Pi-in-Go/PiG/internal/codingagent"
+	"github.com/Pi-in-Go/PiG/internal/crash"
 	"github.com/Pi-in-Go/PiG/internal/nodepath"
 )
 
@@ -77,6 +78,9 @@ type runtimeReplacement struct {
 	// reportedDiagnosticKeys holds `type\x00message` of every diagnostic TakeUnreportedDiagnostics returned so far (agent-session-runtime.ts reportedDiagnosticKeys). It belongs to the Runtime, not to one construction, so a replacement's diagnostic that an earlier construction reported is not reported again.
 	reportedMu             sync.Mutex
 	reportedDiagnosticKeys map[string]struct{}
+	// retiredCredentialWrites tracks credential writes still in progress on model runtimes retired by session replacement.
+	retiredMu               sync.Mutex
+	retiredCredentialWrites map[<-chan struct{}]struct{}
 }
 
 // NewAgentSessionRuntime is upstream's `new AgentSessionRuntime(session, services, createRuntime, diagnostics, modelFallbackMessage)` (agent-session-runtime.ts:81-93):
@@ -248,7 +252,26 @@ func (rt *Runtime) applyRuntime(result CreateAgentSessionRuntimeResult, event *e
 		result.Session.ReplaceRunner(runner)
 	}
 	result.Session.bindExtensionCore(runner)
-	rt.replacement.current.Store(&runtimeInstance{CreateAgentSessionRuntimeResult: result})
+	prev := rt.replacement.current.Swap(&runtimeInstance{CreateAgentSessionRuntimeResult: result})
+	// A factory may give every session the same model runtime; only a replaced one is retired.
+	if prev != nil && prev.Services != nil && prev.Services.ModelRuntime() != result.Services.ModelRuntime() {
+		if prevMR := prev.Services.ModelRuntime(); prevMR != nil {
+			settling := prevMR.Dispose()
+			rt.replacement.retiredMu.Lock()
+			if rt.replacement.retiredCredentialWrites == nil {
+				rt.replacement.retiredCredentialWrites = make(map[<-chan struct{}]struct{})
+			}
+			rt.replacement.retiredCredentialWrites[settling] = struct{}{}
+			rt.replacement.retiredMu.Unlock()
+			go func() {
+				defer crash.Recover()
+				<-settling
+				rt.replacement.retiredMu.Lock()
+				delete(rt.replacement.retiredCredentialWrites, settling)
+				rt.replacement.retiredMu.Unlock()
+			}()
+		}
+	}
 	return nil
 }
 

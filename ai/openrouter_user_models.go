@@ -22,11 +22,16 @@ const (
 	openRouterUserModelsInvalidBody = "Invalid OpenRouter model list response"
 )
 
+// PersonalizeContext is what PersonalizeOpenRouterCatalog reads of a refresh: the credential, base URL, and signal.
+//
+// Ports packages/ai/src/providers/openrouter-user-models.ts (PersonalizeContext).
+type PersonalizeContext = RefreshModelsContext
+
 // PersonalizeOpenRouterCatalog restricts an OpenRouter catalog to the chat models the key may use, with the key's limits and prices from
 // `GET /models/user`. Image and classifier models are returned unchanged. A missing limit keeps the catalog value. The request uses the provider's configured
 // base URL (refresh.BaseURL), so regional endpoints such as `https://us.openrouter.ai/api/v1` apply their region's filtering. When the endpoint rejects the key
 // (401/403) or does not exist (404), for example with a proxy configured in models.json, the catalog is returned unchanged.
-func PersonalizeOpenRouterCatalog(catalog []AnyModel, refresh RefreshModelsContext) ([]AnyModel, error) {
+func PersonalizeOpenRouterCatalog(catalog []AnyModel, refresh PersonalizeContext) ([]AnyModel, error) {
 	key := ""
 	if refresh.Credential != nil {
 		key = refresh.Credential.Key
@@ -117,11 +122,12 @@ func PersonalizeOpenRouterCatalog(catalog []AnyModel, refresh RefreshModelsConte
 		} else {
 			top = &OpenRouterTopProvider{}
 		}
-		// `||`: OpenRouter reports a missing limit as absent, null or 0, like the generator's fallback.
+		// OpenRouter reports a missing limit as absent, null, or 0; prefer the larger of model-level context_length
+		// and top_provider.context_length so a cheap top_provider endpoint cannot shrink the model's context window (issue #566).
 		//portlint:allow numbers OpenRouter reports whole token counts, and a model's limits are ints here as in every catalog the generator writes
-		updated.Capabilities.ContextWindow = int(orFirstLimit(float64(chat.Capabilities.ContextWindow), top.ContextLength, entry.ContextLength))
+		updated.Capabilities.ContextWindow = int(openRouterContextLimit(float64(chat.Capabilities.ContextWindow), entry.ContextLength, top.ContextLength))
 		//portlint:allow numbers OpenRouter reports whole token counts, and a model's limits are ints here as in every catalog the generator writes
-		updated.Capabilities.MaxOutputTokens = int(orFirstLimit(float64(chat.Capabilities.MaxOutputTokens), top.MaxCompletionTokens))
+		updated.Capabilities.MaxOutputTokens = int(openRouterMaxOutputLimit(float64(chat.Capabilities.MaxOutputTokens), entry.ContextLength, top.ContextLength, top.MaxCompletionTokens))
 		if entry.Pricing != nil {
 			cost := OpenRouterCost(entry.Pricing)
 			updated.Capabilities.InputCostPer1M, updated.Capabilities.OutputCostPer1M = cost.Input, cost.Output

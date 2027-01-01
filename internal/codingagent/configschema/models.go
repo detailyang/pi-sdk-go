@@ -26,20 +26,44 @@ const (
 	modelReasoningDescription     = "Whether the model supports thinking."
 	modelContextWindowDescription = "Context window in tokens."
 	modelMaxTokensDescription     = "Maximum output tokens."
+	modelOutputDescription        = `Output modalities. Must include "image"; "text" means the model can also return text.`
 )
 
-func nonEmptyString(opts ...Opt) *Schema { return String(append([]Opt{{"minLength", 1}}, opts...)...) }
+func nonEmptyString(opts ...Opt) *Schema {
+	return nodeWithOpts(opts, Opt{"type", "string"}, Opt{"minLength", 1})
+}
+
+func modelOutputSchema(defaultValue []any) *Schema {
+	opts := []Opt{
+		{"contains", Literal("image")},
+		D(modelOutputDescription),
+	}
+	if defaultValue != nil {
+		opts = append(opts, Default(defaultValue))
+	}
+	return Array(Union([]*Schema{StringLiteral("text"), StringLiteral("image")}), opts...)
+}
 
 // modelSchemaParts holds the model-config.ts module constants that several schemas reference. Pi builds each once and the
 // schemas share it; ModelsConfigSchema does the same, so the tree holds one ProviderCompatSchema (about 750 objects) instead of
 // three. Validation and Render only read the tree.
 type modelSchemaParts struct {
-	compat, thinkingLevelMap, inputLimits, cost, partialCost, promptCache, samplingParams, samplingParamsByThinkingLevel, headers *Schema
+	compat, systemOneCompat, thinkingLevelMap, inputLimits, cost, partialCost, promptCache, samplingParams, samplingParamsByThinkingLevel, headers *Schema
+
+	id, name, nonChatAPI, baseURL, input, overrideInput *Schema
 }
 
-func newModelSchemaParts() modelSchemaParts {
-	return modelSchemaParts{
+func newModelSchemaParts() *modelSchemaParts {
+	modality := ModelInputModalitySchema()
+	return &modelSchemaParts{
+		id:                            nonEmptyString(D("Model ID sent to the API.")),
+		name:                          nonEmptyString(D(modelNameDescription)),
+		nonChatAPI:                    nonEmptyString(D("API for this model. Required unless the entry replaces the provider's model of the same type and ID, whose api it then keeps; the provider api applies to chat models only.")),
+		baseURL:                       nonEmptyString(D("Overrides the provider baseUrl.")),
+		input:                         Array(modality, Default([]any{"text"})),
+		overrideInput:                 Array(modality),
 		compat:                        ProviderCompatSchema(),
+		systemOneCompat:               SystemOneCompatSchema(),
 		thinkingLevelMap:              ThinkingLevelMapSchema(),
 		inputLimits:                   ModelInputLimitsSchema(),
 		cost:                          ModelCostSchema(),
@@ -51,33 +75,55 @@ func newModelSchemaParts() modelSchemaParts {
 	}
 }
 
-func modelDefinitionSchema(parts modelSchemaParts) *Schema {
-	return Object([]Prop{
-		P("id", nonEmptyString(D("Model ID sent to the API."))),
-		Optional("name", nonEmptyString(D(modelNameDescription))),
-		Optional("api", nonEmptyString(D("Overrides the provider api."))),
-		Optional("baseUrl", nonEmptyString(D("Overrides the provider baseUrl."))),
+func (parts *modelSchemaParts) definition(kind Prop, api *Schema, extra ...Prop) *Schema {
+	props := []Prop{
+		kind, P("id", parts.id), Optional("name", parts.name), Optional("api", api),
+		Optional("baseUrl", parts.baseURL), Optional("input", parts.input),
+		Optional("inputLimits", parts.inputLimits), Optional("cost", parts.cost), Optional("headers", parts.headers),
+	}
+	return Object(append(props, extra...))
+}
+
+func chatModelDefinitionSchema(parts *modelSchemaParts) *Schema {
+	return parts.definition(Optional("type", Literal("chat", Default("chat"), D("A chat model."))), nonEmptyString(D("Overrides the provider api.")),
 		Optional("reasoning", Boolean(Default(false), D(modelReasoningDescription))),
 		Optional("thinkingLevelMap", parts.thinkingLevelMap),
-		Optional("input", Array(ModelInputModalitySchema(), Default([]any{"text"}))),
-		Optional("inputLimits", parts.inputLimits),
-		Optional("cost", parts.cost),
 		Optional("promptCache", parts.promptCache),
 		Optional("contextWindow", Number(Opt{"exclusiveMinimum", 0}, Default(128000), D(modelContextWindowDescription))),
 		Optional("maxTokens", Number(Opt{"exclusiveMinimum", 0}, Default(16384), D(modelMaxTokensDescription))),
 		Optional("samplingParams", parts.samplingParams),
 		Optional("samplingParamsByThinkingLevel", parts.samplingParamsByThinkingLevel),
-		Optional("headers", parts.headers),
 		Optional("compat", parts.compat),
+	)
+}
+
+func imageModelDefinitionSchema(parts *modelSchemaParts) *Schema {
+	return parts.definition(P("type", Literal("image", D("An image generation model."))), parts.nonChatAPI,
+		Optional("output", modelOutputSchema([]any{"image"})),
+	)
+}
+
+func classifierModelDefinitionSchema(parts *modelSchemaParts) *Schema {
+	return parts.definition(P("type", Literal("classifier", D("A decision model."))), parts.nonChatAPI,
+		P("contextWindow", Number(Opt{"exclusiveMinimum", 0}, D(modelContextWindowDescription))),
+		Optional("compat", parts.systemOneCompat),
+	)
+}
+
+func modelDefinitionSchema(parts *modelSchemaParts) *Schema {
+	return Union([]*Schema{
+		chatModelDefinitionSchema(parts),
+		imageModelDefinitionSchema(parts),
+		classifierModelDefinitionSchema(parts),
 	})
 }
 
-func modelOverrideSchema(parts modelSchemaParts) *Schema {
+func modelOverrideSchema(parts *modelSchemaParts) *Schema {
 	return Object([]Prop{
-		Optional("name", nonEmptyString(D(modelNameDescription))),
+		Optional("name", parts.name),
 		Optional("reasoning", Boolean(D(modelReasoningDescription))),
 		Optional("thinkingLevelMap", parts.thinkingLevelMap),
-		Optional("input", Array(ModelInputModalitySchema())),
+		Optional("input", parts.overrideInput),
 		Optional("inputLimits", parts.inputLimits),
 		Optional("cost", parts.partialCost),
 		Optional("promptCache", parts.promptCache),
@@ -90,23 +136,53 @@ func modelOverrideSchema(parts modelSchemaParts) *Schema {
 	})
 }
 
-func providerConfigSchema(parts modelSchemaParts) *Schema {
+func imageModelOverrideSchema(parts *modelSchemaParts) *Schema {
+	return Object([]Prop{
+		Optional("name", parts.name),
+		Optional("input", parts.overrideInput),
+		Optional("inputLimits", parts.inputLimits),
+		Optional("cost", parts.partialCost),
+		Optional("headers", parts.headers),
+		Optional("output", modelOutputSchema(nil)),
+	})
+}
+
+func classifierModelOverrideSchema(parts *modelSchemaParts) *Schema {
+	return Object([]Prop{
+		Optional("name", parts.name),
+		Optional("input", parts.overrideInput),
+		Optional("inputLimits", parts.inputLimits),
+		Optional("cost", parts.partialCost),
+		Optional("headers", parts.headers),
+		Optional("contextWindow", Number(Opt{"exclusiveMinimum", 0}, D(modelContextWindowDescription))),
+		Optional("compat", parts.systemOneCompat),
+	})
+}
+
+func providerConfigSchema(parts *modelSchemaParts, model *Schema) *Schema {
 	return Object([]Prop{
 		Optional("name", nonEmptyString(D("Display name."))),
 		Optional("baseUrl", nonEmptyString(D("API base URL. Also applies to the provider's built-in models."))),
 		Optional("apiKey", nonEmptyString(D(`Literal key, "$NAME" environment interpolation, or "!command" output.`))),
-		Optional("api", nonEmptyString(D(`API for the provider's models, such as "openai-completions", "openai-responses", "anthropic-messages", or "google-generative-ai".`))),
+		Optional("api", nonEmptyString(D(`API for the provider's chat models, such as "openai-completions", "openai-responses", "anthropic-messages", or "google-generative-ai".`))),
 		Optional("oauth", Literal("radius", D("OAuth login flow. Requires baseUrl."))),
 		Optional("headers", parts.headers),
 		Optional("compat", parts.compat),
 		Optional("authHeader", Boolean(Default(false), D("Whether to send the resolved API key as Authorization: Bearer."))),
-		Optional("models", Array(modelDefinitionSchema(parts))),
+		Optional("models", Array(model)),
 		Optional("modelOverrides", Record(modelOverrideSchema(parts))),
+		Optional("imageModelOverrides", Record(imageModelOverrideSchema(parts))),
+		Optional("classifierModelOverrides", Record(classifierModelOverrideSchema(parts))),
 	})
 }
 
+func modelsConfigSchema(parts *modelSchemaParts, model *Schema) *Schema {
+	return Object([]Prop{Optional("$schema", String()), P("providers", Record(providerConfigSchema(parts, model)))})
+}
+
 func ModelsConfigSchema() *Schema {
-	return Object([]Prop{Optional("$schema", String()), P("providers", Record(providerConfigSchema(newModelSchemaParts())))})
+	parts := newModelSchemaParts()
+	return modelsConfigSchema(parts, modelDefinitionSchema(parts))
 }
 
 func modelsArtifact() Artifact {

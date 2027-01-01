@@ -148,7 +148,10 @@ func (m *Markdown) memos() *markdownMemos {
 // inlineContext is everything besides the text and the lexer state that an inline rendering in the default style reads.
 type inlineContext struct {
 	theme                            *Theme
+	markdownTheme                    *MarkdownTheme
+	resolveLink                      uintptr
 	hyperlinks                       bool
+	showLinkUrls                     bool
 	styles                           [7]uintptr
 	color                            string
 	colorSet, italic                 bool
@@ -176,6 +179,11 @@ func (m *Markdown) currentInlineContext() (inlineContext, bool) {
 		context.bold, context.styleItalic, context.strike, context.under = style.Bold, style.Italic, style.Strikethrough, style.Underline
 	}
 	theme := m.markdownTheme()
+	context.markdownTheme = m.theme
+	if theme.ResolveLink != nil {
+		context.resolveLink = reflect.ValueOf(theme.ResolveLink).Pointer()
+	}
+	context.showLinkUrls = theme.ShowLinkUrls
 	for i, style := range [...]func(string) string{theme.Bold, theme.Italic, theme.Strikethrough, theme.Underline, theme.Code, theme.Link, theme.LinkUrl} {
 		code := reflect.ValueOf(style).Pointer()
 		if !markdownPureStyles[code] {
@@ -493,13 +501,21 @@ func (m *Markdown) renderDocument(content string, width, contentWidth int, borro
 	state := markedInlineStates.Get().(*markedInlineState)
 	state.startDocument()
 	m.inlineState = state
-	m.holdMemos()
-	m.startInlines()
-	m.startLexedInlines()
-	m.startHighlights()
-	key, resumable := m.resumeKey(width, contentWidth)
-	previous := m.resume
-	m.resume = nil
+	// A finished Markdown with no prior memos drops everything at the end of render(), so building resume points,
+	// wrap maps, and inline/highlight caches would only allocate and discard them.
+	useMemos := !m.finished || m.memos() != nil
+	var key resumeKey
+	resumable := false
+	var previous *resumeState
+	if useMemos {
+		m.holdMemos()
+		m.startInlines()
+		m.startLexedInlines()
+		m.startHighlights()
+		key, resumable = m.resumeKey(width, contentWidth)
+		previous = m.resume
+		m.resume = nil
+	}
 	var run documentRun
 	if resumable && previous != nil && previous.key == key {
 		if from := previous.pick(content); from != nil {
@@ -510,19 +526,23 @@ func (m *Markdown) renderDocument(content string, width, contentWidth int, borro
 	}
 	if !run.ok {
 		state.startDocument()
-		run = m.renderDocumentFrom(content, width, contentWidth, resumable)
+		// When finished, even if resuming from a prior memo fell through, do not record new resume points that dropStreamingMemos will discard.
+		record := resumable && !m.finished
+		run = m.renderDocumentFrom(content, width, contentWidth, record)
 		if state.relex {
 			state.restartWithLinks()
 			run = m.renderDocumentFrom(content, width, contentWidth, false)
 		}
 	}
-	m.endInlines()
-	m.endLexedInlines(len(state.links) > 0)
-	m.endHighlights()
+	if useMemos {
+		m.endInlines()
+		m.endLexedInlines(len(state.links) > 0)
+		m.endHighlights()
+	}
 	m.inlineState = nil
 	state.release()
 	rows, starts := run.rows, run.rowStart
-	if run.points != nil {
+	if useMemos && run.points != nil {
 		m.resume = &resumeState{key: key, raw: content, stable: run.stable, out: run.loopOut, rows: rows, rowStart: starts, points: run.points}
 	}
 	extra := run.final[run.finalBase:]
@@ -530,20 +550,25 @@ func (m *Markdown) renderDocument(content string, width, contentWidth int, borro
 	if len(extra) > 0 {
 		tail, _ = m.layoutRows(nil, nil, extra, width, contentWidth)
 	}
-	m.keepWraps()
-	m.releaseMemos()
+	if useMemos {
+		m.keepWraps()
+		m.releaseMemos()
+	}
 	body := rows[:starts[run.finalBase]]
 	var padding []string
 	if m.defaultTextStyle != nil && m.defaultTextStyle.BgColor != nil {
 		// The background function runs once per row, in order, then once per padding row, as markdown.ts renderBlock and render call it.
 		background := m.defaultTextStyle.BgColor
 		body, tail = applyMarkdownBackground(body, background), applyMarkdownBackground(tail, background)
-		padding = make([]string, max(m.paddingY, 0))
-		for i := range padding {
-			padding[i] = background(strings.Repeat(" ", width))
+		if m.paddingY > 0 {
+			padding = make([]string, m.paddingY)
+			blank := strings.Repeat(" ", width)
+			for i := range padding {
+				padding[i] = background(blank)
+			}
 		}
-	} else {
-		padding = slices.Repeat([]string{strings.Repeat(" ", width)}, max(m.paddingY, 0))
+	} else if m.paddingY > 0 {
+		padding = slices.Repeat([]string{strings.Repeat(" ", width)}, m.paddingY)
 	}
 	if len(padding)*2+len(body)+len(tail) == 0 {
 		// markdown.ts render returns [""] when text that is not blank renders no lines (only link definitions).
@@ -970,20 +995,42 @@ func (m *Markdown) lexerState() *markedInlineState {
 	return m.inlineState
 }
 
-func (m *Markdown) styleMarkdownLink(display, rawText, url string) string {
+// defaultLinkURL keeps hrefs a terminal can open; relative paths and placeholders need a resolver that knows the base.
+func defaultLinkURL(href string) (string, bool) {
+	for _, scheme := range [...]string{"https:", "http:", "mailto:", "file:"} {
+		if len(href) >= len(scheme) && strings.EqualFold(href[:len(scheme)], scheme) {
+			return href, true
+		}
+	}
+	return "", false
+}
+
+func (m *Markdown) styleMarkdownLink(display, rawText, href string) string {
 	theme := m.markdownTheme()
+	var url string
+	var hasURL bool
+	if theme.ResolveLink != nil {
+		url, hasURL = theme.ResolveLink(href)
+	} else {
+		url, hasURL = defaultLinkURL(href)
+	}
+	clickable := hasURL && GetCapabilities().Hyperlinks
+	// Print the target unless the link is clickable or the text already shows it
+	// (autolinked emails use text "foo@bar.com" with href "mailto:foo@bar.com").
+	showTarget := (!clickable || theme.ShowLinkUrls) && rawText != href && "mailto:"+rawText != href
+	target := ""
+	if showTarget {
+		target = theme.LinkUrl(" (" + href + ")")
+	}
+	if !hasURL {
+		// Link styling would promise a click that leads nowhere.
+		return display + target
+	}
 	styled := theme.Link(theme.Underline(display))
-	if GetCapabilities().Hyperlinks {
-		return Hyperlink(styled, url)
+	if clickable {
+		return Hyperlink(styled, url) + target
 	}
-	hrefForComparison := url
-	if after, ok := strings.CutPrefix(hrefForComparison, "mailto:"); ok {
-		hrefForComparison = after
-	}
-	if rawText == url || rawText == hrefForComparison {
-		return styled
-	}
-	return styled + theme.LinkUrl(" ("+url+")")
+	return styled + target
 }
 
 // renderCodeBlock emits complete code rows; the final content-width wrapping pass handles prefixes and continuation rows.

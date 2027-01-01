@@ -1,6 +1,7 @@
 package codingagent
 
 import (
+	"context"
 	"reflect"
 	"testing"
 )
@@ -51,33 +52,33 @@ func TestFindInitialModelUsesAvailableSnapshotAndSavedIdentity(t *testing.T) {
 			name:       "configured catalog default is unavailable",
 			models:     []RuntimeModel{{Provider: "openai", ID: providerDefault("openai")}},
 			available:  []RuntimeModel{{Provider: "custom-endpoint", ID: "second"}, {Provider: "custom-endpoint", ID: "first"}},
-			configured: map[string]bool{"openai": true}, want: "custom-endpoint/second", thinking: DefaultThinkingLevel,
-			calls: []string{"available"},
+			configured: map[string]bool{"openai": true}, want: "custom-endpoint/second", thinking: "low",
+			calls: []string{"available", "available"},
 		},
 		{
 			name:   "empty snapshot does not reconstruct configured catalog",
 			models: []RuntimeModel{{Provider: "openai", ID: providerDefault("openai")}}, configured: map[string]bool{"openai": true},
-			thinking: DefaultThinkingLevel, calls: []string{"available"},
+			thinking: "low", calls: []string{"available", "available"},
 		},
 		{
 			name: "authenticated saved model need not be available", savedProvider: "oauth-provider", savedID: "saved",
 			models: []RuntimeModel{{Provider: "oauth-provider", ID: "saved"}}, configured: map[string]bool{"oauth-provider": true},
-			want: "oauth-provider/saved", thinking: "low", calls: []string{"model:oauth-provider/saved", "auth:oauth-provider"}, wantSavedIdentity: true,
+			want: "oauth-provider/saved", thinking: "low", calls: []string{"auth:oauth-provider", "model:oauth-provider/saved"}, wantSavedIdentity: true,
 		},
 		{
 			name: "unauthenticated saved model falls back", savedProvider: "oauth-provider", savedID: "saved",
 			models: []RuntimeModel{{Provider: "oauth-provider", ID: "saved"}}, available: []RuntimeModel{{Provider: "api-key-provider", ID: "available"}},
-			want: "api-key-provider/available", thinking: DefaultThinkingLevel, calls: []string{"model:oauth-provider/saved", "auth:oauth-provider", "available"},
+			want: "api-key-provider/available", thinking: "low", calls: []string{"auth:oauth-provider", "available", "available"},
 		},
 		{
 			name: "missing saved model does not check auth", savedProvider: "absent", savedID: "saved",
-			available: []RuntimeModel{{Provider: "no-default-provider", ID: "first"}}, want: "no-default-provider/first", thinking: DefaultThinkingLevel,
-			calls: []string{"model:absent/saved", "available"},
+			available: []RuntimeModel{{Provider: "no-default-provider", ID: "first"}}, want: "no-default-provider/first", thinking: "low",
+			calls: []string{"auth:absent", "available", "available"},
 		},
 		{
 			name:      "provider declaration order precedes snapshot order",
 			available: []RuntimeModel{{Provider: "openai", ID: providerDefault("openai")}, {Provider: "anthropic", ID: "claude-opus-5-5"}},
-			want:      "anthropic/claude-opus-5-5", thinking: DefaultThinkingLevel, calls: []string{"available"},
+			want:      "anthropic/claude-opus-5-5", thinking: "low", calls: []string{"available"},
 		},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -133,9 +134,41 @@ func TestFindInitialModelThinkingPrecedence(t *testing.T) {
 				if len(runtime.calls) != 0 || got.Model != &options.ScopedModels[0].Model {
 					t.Fatalf("scope selection read runtime or replaced model: calls=%v", runtime.calls)
 				}
-			} else if !reflect.DeepEqual(runtime.calls, []string{"model:custom/chosen", "auth:custom"}) {
+			} else if !reflect.DeepEqual(runtime.calls, []string{"auth:custom", "model:custom/chosen"}) {
 				t.Fatalf("saved selection calls=%v", runtime.calls)
 			}
 		})
+	}
+}
+
+type dynamicOfflineTestRuntime struct {
+	initialModelTestRuntime
+	refreshes int
+}
+
+func (r *dynamicOfflineTestRuntime) DynamicDefaultProviders() []DynamicProviderInfo {
+	return []DynamicProviderInfo{{ID: "dyn", Name: "Dynamic"}}
+}
+
+func (r *dynamicOfflineTestRuntime) RefreshProviderCatalog(context.Context, string) (bool, error) {
+	r.refreshes++
+	return false, nil
+}
+
+func TestFindInitialModelHonorsPIGOffline(t *testing.T) {
+	t.Setenv("PIG_OFFLINE", "1")
+	rt := &dynamicOfflineTestRuntime{
+		configured: map[string]bool{"dyn": true},
+		available:  []RuntimeModel{{Provider: "dyn", ID: "cached"}},
+	}
+	got, err := FindInitialModel(FindInitialModelOptions{ModelRuntime: rt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.refreshes != 0 {
+		t.Fatalf("RefreshProviderCatalog called %d times with PIG_OFFLINE=1, want 0", rt.refreshes)
+	}
+	if got.Model == nil || got.Model.ID != "cached" {
+		t.Fatalf("got model = %+v, want dyn/cached", got.Model)
 	}
 }

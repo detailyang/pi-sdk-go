@@ -389,6 +389,9 @@ type ModelRuntime struct {
 	availability        modelAvailability
 	virtuals            virtualModelStore
 	prepare             func(context.Context, *ai.Model, ai.StreamOptions) (*ai.Model, ai.Provider, ai.StreamOptions, error)
+	// lifetimeCtx is canceled by Dispose(), so a replaced runtime starts no new OAuth refresh.
+	lifetimeCtx    context.Context
+	lifetimeCancel context.CancelFunc
 }
 
 // NewModelRuntime constructs a runtime backed by services model configuration
@@ -397,7 +400,14 @@ func NewModelRuntime(services *AgentSessionServices) (*ModelRuntime, error) {
 	if services == nil {
 		return nil, ErrNoServices
 	}
-	runtime := &ModelRuntime{services: services, modelNetworkEnabled: services.Registry().ModelNetworkEnabled()}
+	//portlint:allow ctxbackground ModelRuntime owns its lifetime context, cancelled by Dispose()
+	lifetimeCtx, lifetimeCancel := context.WithCancel(context.Background())
+	runtime := &ModelRuntime{
+		services:            services,
+		modelNetworkEnabled: services.Registry().ModelNetworkEnabled(),
+		lifetimeCtx:         lifetimeCtx,
+		lifetimeCancel:      lifetimeCancel,
+	}
 	runtime.prepare = runtime.prepareRequest
 	services.Registry().SetAPIStream(runtime.builtinStream)
 	services.Registry().SetAPISimpleStream(runtime.builtinStreamSimple)
@@ -426,6 +436,44 @@ func (runtime *ModelRuntime) SettleCredentialWrites(ctx context.Context) error {
 	return runtime.services.Registry().SettleCredentialWrites(ctx)
 }
 
+// Dispose retires this runtime when a session replaces it: its catalog refreshes and auth
+// resolution stop, so it starts no new OAuth refresh. The returned channel closes once
+// credential writes in progress have finished.
+//
+// upstream: model-runtime.ts dispose()
+func (runtime *ModelRuntime) Dispose() <-chan struct{} {
+	done := make(chan struct{})
+	if runtime == nil {
+		close(done)
+		return done
+	}
+	if runtime.lifetimeCancel != nil {
+		runtime.lifetimeCancel()
+	}
+	go func() {
+		defer crash.Recover()
+		defer close(done)
+		//portlint:allow ctxbackground Pi's dispose() awaits credentials.settled() with no signal so a started OAuth refresh can finish saving (#11692)
+		_ = runtime.SettleCredentialWrites(context.Background())
+	}()
+	return done
+}
+
+func (runtime *ModelRuntime) withLifetime(ctx context.Context) (context.Context, context.CancelFunc) {
+	if runtime == nil || runtime.lifetimeCtx == nil {
+		return ctx, func() {}
+	}
+	if ctx == nil {
+		return runtime.lifetimeCtx, func() {}
+	}
+	merged, cancel := context.WithCancel(ctx)
+	stop := crash.ContextAfterFunc(runtime.lifetimeCtx, cancel)
+	return merged, func() {
+		stop()
+		cancel()
+	}
+}
+
 // startBackground schedules maintenance under the same owner used by availability siblings.
 func (runtime *ModelRuntime) startBackground(work func(context.Context)) bool {
 	return runtime.services.Registry().StartModelTask(context.Background(), work)
@@ -449,11 +497,19 @@ func (runtime *ModelRuntime) GetModels(providerID ...string) []*ai.Model {
 
 // runtimeModels lists GetModels() as resolver models without building a plain bundled catalog's models: such a model's BuildSource
 // builds the bound model GetModels lists.
-func (runtime *ModelRuntime) runtimeModels() []icodingagent.RuntimeModel {
+func (runtime *ModelRuntime) runtimeModels(cliProvider string) []icodingagent.RuntimeModel {
 	if runtime == nil || runtime.services == nil {
 		return nil
 	}
-	sources := runtime.services.Registry().GetAllModelDataSources()
+	registry := runtime.services.Registry()
+	var sources []icodingagent.ModelDataSource
+	if cliProvider != "" {
+		// resolveModelReference restricts its pool to this provider, case-insensitively. List only its models, before allocating resolver models and headers; a provider that composes models still runs its callback. On a miss keep the catalog: resolveCliModel distinguishes an unknown provider from an empty catalog.
+		sources = registry.ModelDataSourcesForProvider(cliProvider)
+	}
+	if len(sources) == 0 {
+		sources = registry.GetAllModelDataSources()
+	}
 	models := make([]icodingagent.RuntimeModel, 0, len(sources))
 	// The entry is read when the model is built, so a routing variant (D199) is derived only for a model that is kept. One function builds
 	// every listed model: a model's own state is its source, which points into sources.

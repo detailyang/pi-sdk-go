@@ -29,6 +29,9 @@ type startupModelRuntime struct {
 	auth    map[string]bool
 	// availableOf selects the entries of the composed models that the availability lists, in its order.
 	availableOf func([]codingagent.RuntimeModel) []codingagent.RuntimeModel
+	// availableSnapshot returns the available selection metadata directly without loading the full catalog, when set.
+	availableSnapshot func() []codingagent.RuntimeModel
+	services          *coding.AgentSessionServices
 }
 
 // newLazyStartupModelRuntime is a runtime over the models load lists when a selection first reads them: an explicit --model
@@ -84,6 +87,9 @@ func (rt *startupModelRuntime) getModel(providerID, modelID string) *codingagent
 
 // getAvailable mirrors upstream ModelRuntime.getAvailableSnapshot: the composed models the published availability lists, which a provider may narrow per credential.
 func (rt *startupModelRuntime) getAvailable() []codingagent.RuntimeModel {
+	if rt.availableSnapshot != nil {
+		return rt.availableSnapshot()
+	}
 	return rt.availableOf(rt.models())
 }
 
@@ -100,6 +106,40 @@ func (rt *startupModelRuntime) GetAvailable(context.Context) ([]codingagent.Runt
 // GetAvailableSnapshot returns the existing startup adapter's available-model observation.
 func (rt *startupModelRuntime) GetAvailableSnapshot() []codingagent.RuntimeModel {
 	return rt.getAvailable()
+}
+
+// GetProviderDefaultModelID returns the provider's dynamically recommended default chat model ID, if any.
+func (rt *startupModelRuntime) GetProviderDefaultModelID(providerID string) string {
+	if rt.services == nil {
+		return ""
+	}
+	return rt.services.Registry().ProviderDefaultModelID(providerID)
+}
+
+// DynamicDefaultProviders returns authenticated providers eligible for startup catalog discovery.
+func (rt *startupModelRuntime) DynamicDefaultProviders() []codingagent.DynamicProviderInfo {
+	if rt.services == nil {
+		return nil
+	}
+	var out []codingagent.DynamicProviderInfo
+	for _, info := range rt.services.Registry().DynamicDefaultProviders() {
+		if rt.HasConfiguredAuth(info.ID) {
+			out = append(out, info)
+		}
+	}
+	return out
+}
+
+// RefreshProviderCatalog refreshes a single provider's catalog and updates the cached runtime models.
+func (rt *startupModelRuntime) RefreshProviderCatalog(ctx context.Context, providerID string) (bool, error) {
+	if rt.services == nil {
+		return false, nil
+	}
+	modelRuntime := rt.services.ModelRuntime()
+	res := modelRuntime.Refresh(ctx, ai.ModelsRefreshOptions{Providers: []string{providerID}})
+	rt.loaded = modelRuntime.RuntimeModels()
+	rt.load = nil
+	return res.Aborted, res.Errors[providerID]
 }
 
 // ScopedModel is the shared scope entry used by startup and interactive selection.
@@ -169,6 +209,8 @@ func selectStartupModel(ctx context.Context, options startupModelOptions, settin
 	// upstream: main.ts:803-819 resolves against modelRuntime, whose catalog and auth include the virtual models the services registered (agent-session-services.ts:182-193).
 	modelRuntime := services.ModelRuntime()
 	rt := newLazyStartupModelRuntime(modelRuntime.RuntimeModels, modelRuntime.HasConfiguredAuth, modelRuntime.AvailableRuntimeModels)
+	rt.availableSnapshot = modelRuntime.AvailableRuntimeModelsSnapshot
+	rt.services = services
 	var result startupModel
 	selected, err := selectSessionOptionModel(rt, modelRuntime, options, settings, &result)
 	if err != nil {
@@ -184,6 +226,8 @@ func selectStartupModel(ctx context.Context, options startupModelOptions, settin
 			}
 		}
 	}
+	var sessionModelRef *codingagent.SessionModelRef
+	var unresolvableFallback string
 	if selected == nil && options.SessionManager != nil {
 		// sdk.ts:198-224 restores an authenticated saved model before consulting defaults.
 		branch := codingagent.ContextSettingsBranch(options.SessionManager)
@@ -196,27 +240,43 @@ func selectStartupModel(ctx context.Context, options startupModelOptions, settin
 			return nil
 		})
 		if len(existing.Messages) > 0 && sessionModel != nil {
-			if !sessionModel.Unresolvable {
-				if restored := rt.getModel(sessionModel.Provider, sessionModel.ModelID); restored != nil && rt.HasConfiguredAuth(restored.Provider) {
-					selected = restored
-				}
-			}
-			if selected == nil {
-				result.ModelFallbackMessage = "Could not restore model " + sessionModel.Provider + "/" + sessionModel.ModelID
+			if sessionModel.Unresolvable {
+				unresolvableFallback = "Could not restore model " + sessionModel.Provider + "/" + sessionModel.ModelID + "."
+			} else {
+				sessionModelRef = &codingagent.SessionModelRef{Provider: sessionModel.Provider, ModelID: sessionModel.ModelID}
 			}
 		}
 	}
 	if selected == nil {
-		selected, err = findInitialModel(rt, settings.DefaultProvider, settings.DefaultModel)
+		initial, err := codingagent.FindInitialModel(codingagent.FindInitialModelOptions{
+			ModelRuntime:    rt,
+			IsContinuing:    true,
+			SessionModel:    sessionModelRef,
+			DefaultProvider: settings.DefaultProvider,
+			DefaultModelId:  settings.DefaultModel,
+		})
 		if err != nil {
 			return result, err
 		}
+		selected = initial.Model
+		var fallbackParts []string
+		if unresolvableFallback != "" {
+			fallbackParts = append(fallbackParts, unresolvableFallback)
+		}
+		if initial.FallbackMessage != "" {
+			fallbackParts = append(fallbackParts, initial.FallbackMessage)
+		}
+		fallback := strings.Join(fallbackParts, " ")
 		if selected == nil {
-			result.ModelFallbackMessage = codingagent.FormatNoModelsAvailableMessage()
+			if fallback != "" {
+				result.ModelFallbackMessage = fallback + " " + codingagent.FormatNoModelsAvailableMessage()
+			} else {
+				result.ModelFallbackMessage = codingagent.FormatNoModelsAvailableMessage()
+			}
 			return result, errors.Join(result.Errors...)
 		}
-		if result.ModelFallbackMessage != "" {
-			result.ModelFallbackMessage += ". Using " + selected.Provider + "/" + selected.ID
+		if fallback != "" {
+			result.ModelFallbackMessage = fallback + " Using " + selected.Provider + "/" + selected.ID
 		}
 	}
 	result.Model, err = buildSelectedModel(ctx, selected, services)
@@ -281,10 +341,11 @@ func selectSessionOptionModel(rt *startupModelRuntime, modelRuntime *coding.Mode
 // `options.model = resolved.model`). For an id no catalog carries that is resolveCliModel's copy of one of the provider's models
 // (model-resolver.ts:302-313 buildFallbackModel), which only the selection holds: the provider and id name no model to build.
 func buildSelectedModel(ctx context.Context, selected *codingagent.RuntimeModel, services *coding.AgentSessionServices) (*ai.Model, error) {
-	if fallback := selected.NativeModel; fallback != nil && services.ModelRuntime().GetModel(selected.Provider, selected.ID) == nil {
+	runtimeModel := services.ModelRuntime().GetModel(selected.Provider, selected.ID)
+	if fallback := selected.NativeModel; fallback != nil && runtimeModel == nil {
 		return coding.BuildFallbackModel(fallback, services)
 	}
-	return buildModelFromRef(ctx, selected.Provider, selected.ID, services)
+	return buildModelFromRefWithRuntimeModel(ctx, selected.Provider, selected.ID, runtimeModel, services)
 }
 
 // testFauxCLIModel selects the test-only test-faux provider's own model for a --model naming it, without the registry resolution a real --model

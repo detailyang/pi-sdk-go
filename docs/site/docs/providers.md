@@ -8,7 +8,7 @@ Most hosted providers accept an API key, and some also accept a browser or devic
 
 Extensions written in Go, Rust or Python reach Provider objects across a process boundary, so some of Pi's in-heap Provider behavior is not available to them (D78). Registered native Provider methods are callable across processes. Go, Rust and Python `getProvider` cannot retrieve every built-in or composed raw Provider object and report the unavailable carrier as an error. A registered configuration that such an extension reads is a snapshot, not a live alias of the author's object, so property writes do not synchronize. Node extensions in one process keep Pi's behavior. Normal model selection, authentication, refresh, cancellation and registration cleanup are unchanged.
 
-PiG ships the same built-in chat providers and classifier models as Pi 1.10.0. `typesafe` has only classifier models, and `cloudflare-workers-ai`, `openai`, `opencode`, `openrouter` and `vercel-ai-gateway` list them beside their chat models. The provider key is the first part of a `provider/model` spec. The wire column lists the APIs that the provider's built-in chat models use.
+PiG ships the same built-in chat providers and classifier models as Pi 1.12.0. `typesafe` has only classifier models, and `cloudflare-workers-ai`, `openai`, `opencode`, `openrouter` and `vercel-ai-gateway` list them beside their chat models. The provider key is the first part of a `provider/model` spec. The wire column lists the APIs that the provider's built-in chat models use.
 
 | Provider key | Name | Wire | Credential |
 |---|---|---|---|
@@ -80,9 +80,9 @@ PiG reads the identity token (a JWT) from the file on every exchange, so a rotat
 
 Federation applies to the `anthropic` provider only. Other `anthropic-messages` providers still require a key or an authorization header.
 
-When Anthropic rejects the strict tool set of a request for grammar size, tool count or union limits, PiG sends the request once more with every `strict: "prefer"` tool non-strict. A `strict: "require"` tool keeps the error. Pi 1.10.0 does the same; Pi 1.1.0 failed every turn ([Pi #10409](https://github.com/earendil-works/pi/issues/10409)).
+When Anthropic rejects the strict tool set of a request for grammar size, tool count or union limits, PiG sends the request once more with every `strict: "prefer"` tool non-strict. A `strict: "require"` tool keeps the error. Pi 1.12.0 does the same; Pi 1.1.0 failed every turn ([Pi #10409](https://github.com/earendil-works/pi/issues/10409)).
 
-Anthropic Messages requests differ from Pi 1.10.0 in two places:
+Anthropic Messages requests differ from Pi 1.12.0 in two places:
 
 - A CRLF that a proxy splits across two network chunks does not end the line early. Pi aborts the turn with `Could not parse Anthropic SSE event message_start` (D121, Pi #10390).
 - An explicit `anthropic-beta` header, from a model's `headers` or the request, no longer makes a managed-effort request fail with `Extra inputs are not permitted`: PiG sends each managed field only with its beta (D130, Pi #10759).
@@ -91,7 +91,7 @@ Anthropic Messages requests differ from Pi 1.10.0 in two places:
 
 `PI_CACHE_RETENTION` sets the prompt cache retention that PiG passes to the provider.
 
-Mistral requests include `prompt_cache_key` and an automatic `x-affinity` header when the request has a session ID and cache retention is not `none`. Explicit affinity headers remain unchanged, including an empty header. Replayed assistant messages use `prefix: false`; they are completed turns, not completion prefixes. The request timeout covers only the wait for the response headers, so a long stream is not aborted after 60 seconds. A request that gets no headers in time fails with `Mistral response headers timed out after <N>ms`. Pi 1.10.0 does the same; Pi 1.1.0 applied the timeout to the whole request ([Pi #10609](https://github.com/earendil-works/pi/issues/10609)).
+Mistral requests include `prompt_cache_key` and an automatic `x-affinity` header when the request has a session ID and cache retention is not `none`. Explicit affinity headers remain unchanged, including an empty header. Replayed assistant messages use `prefix: false`; they are completed turns, not completion prefixes. The request timeout covers only the wait for the response headers, so a long stream is not aborted after 60 seconds. A request that gets no headers in time fails with `Mistral response headers timed out after <N>ms`. Pi 1.12.0 does the same; Pi 1.1.0 applied the timeout to the whole request ([Pi #10609](https://github.com/earendil-works/pi/issues/10609)).
 
 Google Gemini and Vertex requests encode the system instruction as user-role content, matching Pi's Google SDK. They omit the tool-calling mode when no explicit choice or strict tool schema requires it. Explicit `none` and `any` choices take precedence over strict `VALIDATED` mode. For Gemini 2.x models, PiG sends the images of a run of tool results after the last function response of the run, so all function responses of one model turn stay in one user turn. Pi sends each image right after its result, which Gemini 2.x rejects after parallel tool calls (D115).
 
@@ -105,50 +105,22 @@ PiG stores credentials in `~/.pig/agent/auth.json`. Agent startup creates a miss
 
 `auth.json` can contain API keys and OAuth tokens. Keep it private and do not commit it.
 
-Interactive login prompts marked as secret use PiG's `maskSecretInput` setting (default `true`). **Mask secret input** in `/settings` shows dots, a character count and the last four characters while typing, then retains only the masked preview after submission. Inputs shorter than five characters show no suffix. Set `maskSecretInput` to `false` to restore Pi 1.10.0's plain-text behavior. This configurable feature is recorded as divergence D80. Ordinary text and manual-code prompts remain visible. Credentials still belong in `auth.json` or the provider's credential store; the setting protects dialog and authentication-diagnostic output, not credential storage.
+Interactive login prompts marked as secret use PiG's `maskSecretInput` setting (default `true`). **Mask secret input** in `/settings` shows dots, a character count and the last four characters while typing, then retains only the masked preview after submission. Inputs shorter than five characters show no suffix. Set `maskSecretInput` to `false` to restore Pi 1.12.0's plain-text behavior. This configurable feature is recorded as divergence D80. Ordinary text and manual-code prompts remain visible. Credentials still belong in `auth.json` or the provider's credential store; the setting protects dialog and authentication-diagnostic output, not credential storage.
 
-### Interactive login and logout
+<a id="interactive-login-and-logout"></a>
+## Authenticate interactively
 
-Run `/login <provider>` with a provider ID or display name to configure that provider. Argument completion shows each provider's supported methods. A provider with one method opens that flow directly. A provider with several methods opens its own method selector. An unmatched argument opens a searchable provider list.
+Run `/login <provider>` with a provider ID or display name to configure that provider. PiG guides you through its OAuth or API-key flow and saves the resulting credential in `~/.pig/agent/auth.json`. Argument completion shows each provider's supported methods. A provider with one method opens that flow directly. A provider with several methods opens its own method selector. An unmatched argument opens a searchable provider list.
+
+On a remote or headless machine, an OAuth callback may not reach the local process. When prompted, paste the final redirect URL or authorization code back into PiG.
 
 Run `/login` without an argument to choose an authentication method first. The last option, **Sign in with Radius**, starts the Radius sign-in directly and shows its status. Press Escape in its provider list to return to the method selector. Press Escape at a sign-in method prompt, such as Anthropic's, Radius's, Amazon Bedrock's or Google Vertex AI's, or close a provider's setup note, to return to the menu the login was started from. Keep answering the prompts inside the login dialog until it reports completion. Escape in a key or text prompt aborts the login and leaves existing credentials unchanged. Pi reports this cancellation as `Failed to save API key for <Name>: This operation was aborted`.
 
-Run `/logout` to remove a stored API-key or OAuth credential. The list excludes environment-only credentials. A successful logout also removes the provider's `--api-key` override for the current run. If stored-credential deletion fails or is cancelled, the override remains available. Logout does not change environment variables or `models.json`. If no credentials are stored, PiG reports that there is nothing to remove instead of opening an empty picker.
+Run `/logout` to remove a stored API-key or OAuth credential. The list excludes environment-only credentials. A successful logout also removes the provider's `--api-key` override for the current run. If stored-credential deletion fails or is cancelled, the override remains available. Logout does not change environment variables, remove authentication from `models.json`, or revoke the credential at the provider. If no credentials are stored, PiG reports that there is nothing to remove instead of opening an empty picker.
 
 A matching login option reports its credential source, such as `stored` or an environment variable. The logout list marks the stored credentials it can remove as `configured`. These labels describe different states.
 
 OpenAI-compatible HTTP errors retain Pi's status and provider error body. Completion errors use the status directly. Responses errors include the provider's API-error prefix.
-
-### Load an API key from a command
-
-To use a secret manager without writing the key to disk, set a stored key to a command that starts with `!`:
-
-```json
-{
-  "anthropic": {
-    "type": "api_key",
-    "key": "!security find-generic-password -ws 'anthropic'"
-  }
-}
-```
-
-PiG runs the command when the key is first needed and uses its standard output as the key.
-
-### Provider settings in a credential
-
-A stored API-key credential can include an `env` object. Its values take precedence over the process environment for that provider. Model Runtime streaming and extension model-auth lookups carry these values to the provider request:
-
-```json
-{
-  "cloudflare-workers-ai": {
-    "type": "api_key",
-    "key": "...",
-    "env": {
-      "CLOUDFLARE_ACCOUNT_ID": "account-id"
-    }
-  }
-}
-```
 
 ### OAuth providers
 
@@ -302,9 +274,41 @@ Fix or remove `models.json` and run the check again. A missing `--provider` and 
 
 An OAuth login can wait for device authorization or a browser callback. This wait belongs to the provider flow. PiG does not start a model Session while `pig login` runs.
 
-## Cloud providers
+## Load an API key from a command
 
-The providers below need more than one setting, or can use credentials from their cloud platform.
+To use a secret manager without writing the key to disk, set a stored key in `auth.json` to a command that starts with `!`:
+
+```json
+{
+  "anthropic": {
+    "type": "api_key",
+    "key": "!security find-generic-password -ws 'anthropic'"
+  }
+}
+```
+
+PiG runs the command when the key is first needed and caches its standard output for the process lifetime. Empty output, a timeout, or a nonzero exit leaves the key unresolved: `/login` shows the provider as `stored key did not resolve`. To retry, for example after signing in to the secret manager, enter the same `!command` again in `/login`, or restart PiG.
+
+<a id="cloud-providers"></a>
+## Provider Specific Config
+
+The providers below have additional setup, need additional settings, or can use credentials supplied by their platform.
+
+### Provider settings in a credential
+
+A stored API-key credential can include an `env` object. Its values take precedence over the process environment for that provider. Model Runtime streaming and extension model-auth lookups carry these values to the provider request:
+
+```json
+{
+  "cloudflare-workers-ai": {
+    "type": "api_key",
+    "key": "...",
+    "env": {
+      "CLOUDFLARE_ACCOUNT_ID": "account-id"
+    }
+  }
+}
+```
 
 ### Azure OpenAI
 
@@ -353,7 +357,7 @@ ECS task credentials and IRSA work through the standard `AWS_CONTAINER_CREDENTIA
 
 Claude Opus 5 uses adaptive thinking and supports native `xhigh` effort on Bedrock. PiG recognizes the model ID or the display name of an application inference profile and adds prompt-cache points for supported Claude models. For GovCloud model IDs, GovCloud ARNs, or a configured `us-gov-` region, PiG omits `thinking.display`, which the GovCloud schema rejects.
 
-Bedrock Converse requests merge adjacent messages of the same role into one message. A prompt sent after an abort during tool execution, or after a dropped assistant turn, therefore does not fail with a role-alternation error. Pi 1.10.0 sends the two user messages side by side (D116).
+Bedrock Converse requests merge adjacent messages of the same role into one message. A prompt sent after an abort during tool execution, or after a dropped assistant turn, therefore does not fail with a role-alternation error. Pi 1.12.0 sends the two user messages side by side (D116).
 
 ### Cloudflare AI Gateway
 
@@ -367,6 +371,8 @@ export CLOUDFLARE_GATEWAY_ID=...
 
 The account and gateway IDs can come from the process environment or from the credential's `env` object in `auth.json`.
 
+`CLOUDFLARE_API_KEY` authenticates PiG to the gateway. Upstream access can use Cloudflare unified billing, credentials stored in the gateway, or an `Authorization` header configured for the provider in `models.json`.
+
 ### Cloudflare Workers AI
 
 Workers AI needs a token and an account ID:
@@ -375,6 +381,8 @@ Workers AI needs a token and an account ID:
 export CLOUDFLARE_API_KEY=...
 export CLOUDFLARE_ACCOUNT_ID=...
 ```
+
+The account ID can also be stored in the credential's `env` object.
 
 ### Google Vertex AI
 

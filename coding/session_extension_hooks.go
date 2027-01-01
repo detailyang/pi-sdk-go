@@ -30,6 +30,9 @@ import (
 func (s *Session) installExtensionHooks(agentSupplied bool) {
 	s.agent.AddBeforeToolCallHook(s.extensionToolCallHook)
 	s.agent.AddAfterToolCallHook(s.extensionToolResultHook)
+	s.agent.MissingToolError = func(toolCall agent.AgentToolCall) (string, bool) {
+		return s.directCallError(toolCall.Name)
+	}
 	if agentSupplied {
 		return
 	}
@@ -37,9 +40,8 @@ func (s *Session) installExtensionHooks(agentSupplied bool) {
 	s.agent.SetTransformContextWithContext(s.extensionContextHook)
 	s.agent.SetBeforeProviderHook(s.extensionProviderRequestHook)
 	s.agent.SetTransformHeaders(s.extensionProviderHeadersHook)
-	// sdk.ts:432-434 createAgent: onResponse and onProviderStreamEvent are Agent options, so they reach the agent's own requests only; summaries pass options of their own to the stream function.
+	// sdk.ts:418: onResponse reaches the agent's own requests only; summaries supply their own options.
 	s.agent.SetOnResponse(s.extensionProviderResponseHook)
-	s.agent.SetOnProviderStreamEvent(s.extensionProviderStreamEventHook)
 }
 
 // extensionToolCallHook emits tool_call. A handler error blocks the call with
@@ -275,8 +277,14 @@ func (s *Session) extensionProviderRequestHook(payload any, _ *ai.Model) (any, e
 }
 
 // extensionProviderResponseHook awaits observers before the provider consumes its response.
-func (s *Session) extensionProviderResponseHook(ctx context.Context, response ai.ProviderResponse, _ *ai.Model) error {
+func (s *Session) extensionProviderResponseHook(ctx context.Context, response ai.ProviderResponse, model *ai.Model) error {
+	billingWarning := HandleBillingResponse(s, model, response)
 	runner := s.currentRunner()
+	if billingWarning != "" && runner != nil {
+		if ui := runner.GetUIContext(); ui != nil {
+			ui.Notify(billingWarning, "warning")
+		}
+	}
 	if runner == nil || !runner.HasHandlers(icodingagent.EventAfterProviderResponse) {
 		return nil
 	}

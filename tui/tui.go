@@ -153,13 +153,15 @@ type Container struct {
 	// uncapped, so mouse dispatch reads the children's heights from the window
 	// (upstream Container.mouseLayout); a capped render does not render every
 	// child.
-	builtKids   []Component
-	builtEnds   []int
-	builtVers   []uint64
-	builtSame   []bool
-	windowValid bool
-	layoutValid bool
-	layoutWidth int
+	builtKids         []Component
+	builtEnds         []int
+	builtVers         []uint64
+	builtSame         []bool
+	windowValid       bool
+	layoutValid       bool
+	layoutWidth       int
+	lastChildLines    *ChildLines
+	lastChildLinesVer uint64
 	// spareLines is the array the last render replaced; its first spareAgree
 	// lines equal renderedLines'. The next render at the same width writes
 	// into it, so borrowed lines stay intact until the second render after the
@@ -676,7 +678,7 @@ func (c *Container) windowBufferLocked(kept int, recycle bool) []string {
 		}
 		return lines
 	}
-	lines := make([]string, kept, windowCap(c.renderLineHint))
+	lines := make([]string, kept, windowCap(max(c.renderLineHint, len(c.children))))
 	copy(lines, c.renderedLines[:kept])
 	return lines
 }
@@ -846,6 +848,12 @@ type tuiBase struct {
 	contentChanged   atomic.Bool
 	renderGeneration uint64
 	lastRenderAt     time.Time
+	// Frames that change content wait twice the median cost of the last five, capped at maxRenderInterval.
+	frameCosts          [frameCostSamples]time.Duration
+	frameCostIndex      int
+	frameCostCount      int
+	frameMeasured       bool
+	viewChangeRequested bool
 	// pacing answers scheduleRenderLocked's interval from lastFrameCost, what the last throttled frame took from its start to the return of its write; nil is Pi's constant (frame_pacing.go).
 	pacing        *FramePacing
 	lastFrameCost time.Duration
@@ -978,6 +986,9 @@ type TuiMainScreen struct {
 	previousKittyImageIDs []int
 	resetKittyIDs         map[int][]int
 	resetKittyWork        map[int][]int
+
+	// renderBuf is reused by boundedTerminalWriter across frames (guarded by outMu) so large writes do not reallocate multi-MB slices.
+	renderBuf []byte
 }
 
 // OverlayOptions controls the size/position of an overlay.
@@ -2006,6 +2017,14 @@ func (t *tuiBase) lockFrame() {
 
 // unlockFrame releases mu after a frame and issues a render requested during it. frameActive clears while mu is still held: clearing it after the unlock could erase the flag of a frame another goroutine has just started, and that frame's own RequestRender would then take mu again.
 func (t *tuiBase) unlockFrame() {
+	if t.frameMeasured {
+		t.frameMeasured = false
+		t.frameCosts[t.frameCostIndex] = t.now().Sub(t.lastRenderAt)
+		t.frameCostIndex = (t.frameCostIndex + 1) % frameCostSamples
+		if t.frameCostCount < frameCostSamples {
+			t.frameCostCount++
+		}
+	}
 	t.leaveFrame()
 	t.mu.Unlock()
 	if t.invalidateAfterFrame.Swap(false) {
@@ -2148,6 +2167,15 @@ func (t *tuiBase) requestViewRender() {
 	if t.stopped.Load() {
 		return
 	}
+	t.viewChangeRequested = true
+	if t.renderTimer != nil && !t.immediateRenderRequested {
+		// The pending timer may wait for a content frame's longer interval.
+		t.renderTimer.Stop()
+		t.renderTimer = nil
+		t.renderGeneration++
+		t.scheduleRenderLocked()
+		return
+	}
 	t.armRenderLocked(false)
 }
 
@@ -2233,6 +2261,8 @@ func (t *tuiBase) runDeferredRender(generation uint64) {
 // frameBeganLocked is what a frame does first: it draws the changes RequestRenderWithin was set for, so their timer is not needed. mu must be held.
 func (t *tuiBase) frameBeganLocked() {
 	t.frameBeforeLocked()
+	t.frameMeasured = t.contentChanged.Load()
+	t.viewChangeRequested = false
 	t.lastRenderAt = t.now()
 	if t.deferredRenderTimer != nil {
 		t.deferredRenderTimer.Stop()
@@ -2752,14 +2782,17 @@ func (t *TuiMainScreen) drawFrame(gate frameGate) (began bool) {
 			t.positionHardwareCursor(cursorPos, hasCursorPos, len(newLines))
 			return
 		}
-		buf := boundedTerminalWriter{write: func(data string) { WriteToTerminal(t.out, data) }}
+		buf := boundedTerminalWriter{
+			buf:        t.renderBuf[:0],
+			writeBytes: func(data []byte) { writeBytesToTerminal(t.out, data) },
+		}
 		buf.WriteString("\x1b[?2026h")
 		buf.WriteString(buf0)
 		lineDiff := computeLineDiff(targetRow, hardwareCursorRow, viewportTop(prevViewportTop), prevViewportTop)
 		if lineDiff > 0 {
-			buf.WriteString("\x1b[" + strconv.Itoa(lineDiff) + "B")
+			buf.writeCSI(lineDiff, 'B')
 		} else if lineDiff < 0 {
-			buf.WriteString("\x1b[" + strconv.Itoa(-lineDiff) + "A")
+			buf.writeCSI(-lineDiff, 'A')
 		}
 		buf.WriteString("\r")
 		// Clear orphaned rows without scrolling. A non-empty frame starts one
@@ -2769,7 +2802,7 @@ func (t *TuiMainScreen) drawFrame(gate frameGate) (began bool) {
 			clearStartOffset = 0
 		}
 		if extraLines > 0 && clearStartOffset > 0 {
-			buf.WriteString("\x1b[" + strconv.Itoa(clearStartOffset) + "B")
+			buf.writeCSI(clearStartOffset, 'B')
 		}
 		for i := range extraLines {
 			buf.WriteString("\r\x1b[2K")
@@ -2779,10 +2812,11 @@ func (t *TuiMainScreen) drawFrame(gate frameGate) (began bool) {
 		}
 		moveBack := max(0, extraLines-1+clearStartOffset)
 		if moveBack > 0 {
-			buf.WriteString("\x1b[" + strconv.Itoa(moveBack) + "A")
+			buf.writeCSI(moveBack, 'A')
 		}
 		buf.WriteString("\x1b[?2026l")
 		buf.flush()
+		t.retainRenderBuf(buf.buf)
 		t.cursorRow = targetRow
 		t.hardwareCursorRow = targetRow
 		t.positionHardwareCursor(cursorPos, hasCursorPos, len(newLines))
@@ -2820,7 +2854,10 @@ func (t *TuiMainScreen) drawFrame(gate frameGate) (began bool) {
 		}
 	}
 
-	buf := boundedTerminalWriter{write: func(data string) { WriteToTerminal(t.out, data) }}
+	buf := boundedTerminalWriter{
+		buf:        t.renderBuf[:0],
+		writeBytes: func(data []byte) { writeBytesToTerminal(t.out, data) },
+	}
 	buf.WriteString("\x1b[?2026h")
 	buf.WriteString(t.deleteChangedKittyImages(firstChanged, lastChanged))
 
@@ -2879,9 +2916,9 @@ func (t *TuiMainScreen) drawFrame(gate frameGate) (began bool) {
 				for range reservedRows - 1 {
 					buf.WriteString("\r\n\x1b[2K")
 				}
-				buf.WriteString("\x1b[" + strconv.Itoa(reservedRows-1) + "A")
+				buf.writeCSI(reservedRows-1, 'A')
 				buf.WriteString(line)
-				buf.WriteString("\x1b[" + strconv.Itoa(reservedRows-1) + "B")
+				buf.writeCSI(reservedRows-1, 'B')
 				i += reservedRows - 1
 				continue
 			}
@@ -2901,18 +2938,19 @@ func (t *TuiMainScreen) drawFrame(gate frameGate) (began bool) {
 	if len(t.prevLines) > len(newLines) {
 		if renderEnd < len(newLines)-1 {
 			moveDown := (len(newLines) - 1) - renderEnd
-			buf.WriteString("\x1b[" + strconv.Itoa(moveDown) + "B")
+			buf.writeCSI(moveDown, 'B')
 			finalCursorRow = len(newLines) - 1
 		}
 		extraLines := len(t.prevLines) - len(newLines)
 		for range extraLines {
 			buf.WriteString("\r\n\x1b[2K")
 		}
-		buf.WriteString("\x1b[" + strconv.Itoa(extraLines) + "A")
+		buf.writeCSI(extraLines, 'A')
 	}
 
 	buf.WriteString("\x1b[?2026l")
 	buf.flush()
+	t.retainRenderBuf(buf.buf)
 
 	t.cursorRow = max(0, len(newLines)-1)
 	t.hardwareCursorRow = finalCursorRow
@@ -2972,8 +3010,11 @@ func (t *TuiMainScreen) fullRender(newLines []string, width, height int, clear b
 	for _, line := range newLines {
 		remainingBytes += len(line) + len("\r\n")
 	}
-	buf := boundedTerminalWriter{write: func(data string) { WriteToTerminal(t.out, data) }}
-	buf.buffer.Grow(min(remainingBytes, maxRenderWriteChars))
+	buf := boundedTerminalWriter{
+		buf:        t.renderBuf[:0],
+		writeBytes: func(data []byte) { writeBytesToTerminal(t.out, data) },
+	}
+	buf.grow(min(remainingBytes, maxRenderWriteChars))
 	buf.WriteString("\x1b[?2026h")
 	if clear {
 		// Delete previously tracked Kitty images before wiping the screen
@@ -2982,13 +3023,9 @@ func (t *TuiMainScreen) fullRender(newLines []string, width, height int, clear b
 		buf.WriteString("\x1b[2J\x1b[H\x1b[3J")
 	}
 	for i := 0; i < len(newLines); i++ {
-		if buf.buffer.Cap() == 0 && remainingBytes > 0 {
-			buf.buffer.Grow(min(remainingBytes, maxRenderWriteChars))
-		}
 		if i > 0 {
 			buf.WriteString("\r\n")
 		}
-		remainingBytes -= len(newLines[i]) + 2
 		line := newLines[i]
 		if widthx.IsImageLine(line) {
 			reservedRows := t.kittyImageReservedRows(newLines, i, len(newLines)-1)
@@ -2996,9 +3033,9 @@ func (t *TuiMainScreen) fullRender(newLines []string, width, height int, clear b
 				for range reservedRows - 1 {
 					buf.WriteString("\r\n")
 				}
-				buf.WriteString("\x1b[" + strconv.Itoa(reservedRows-1) + "A")
+				buf.writeCSI(reservedRows-1, 'A')
 				buf.WriteString(line)
-				buf.WriteString("\x1b[" + strconv.Itoa(reservedRows-1) + "B")
+				buf.writeCSI(reservedRows-1, 'B')
 				i += reservedRows - 1
 				continue
 			}
@@ -3007,6 +3044,7 @@ func (t *TuiMainScreen) fullRender(newLines []string, width, height int, clear b
 	}
 	buf.WriteString("\x1b[?2026l")
 	buf.flush()
+	t.retainRenderBuf(buf.buf)
 
 	t.hasRendered = true
 	t.cursorRow = max(0, len(newLines)-1)
@@ -3021,6 +3059,15 @@ func (t *TuiMainScreen) fullRender(newLines []string, width, height int, clear b
 	t.previousKittyImageIDs = t.collectKittyImageIDs(newLines)
 	t.prevWidth = width
 	t.prevHeight = height
+}
+
+// retainRenderBuf keeps buf for the next frame when its capacity is within the steady-state cap. Caller holds outMu.
+func (t *TuiMainScreen) retainRenderBuf(buf []byte) {
+	if cap(buf) <= maxRetainedRenderBuf {
+		t.renderBuf = buf[:0]
+	} else {
+		t.renderBuf = nil
+	}
 }
 
 // computeLineDiff returns the number of rows the terminal cursor must

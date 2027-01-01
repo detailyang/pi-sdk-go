@@ -295,7 +295,7 @@ Some authorization servers allow clients by their Client ID Metadata Document UR
 
 `pig mcp add --oauth-client-registration <mode>` sets it when adding a server. The client ID is `https://pi-in-go.dev/oauth/client.json` (Pi's is `https://pi.dev/oauth/client.json`) with the redirect URI `http://127.0.0.1:<port>/callback`. If the authorization server does not send the `iss` parameter in authorization responses (RFC 9207), PiG uses a document and redirect path specific to the MCP server instead: `https://pi-in-go.dev/oauth/<id>/client.json` with `http://127.0.0.1:<port>/callback/<id>`. The authorization server must advertise Client ID Metadata Document support and public clients, or sign-in fails. `cimd` cannot be combined with `clientId` or `clientName`, and a `callbackUrl` must use `localhost` or `127.0.0.1` with the path `/callback`.
 
-When an authorization response carries an `iss` parameter but PiG discovered no authorization server metadata, sign-in fails with an issuer mismatch error before the token request, as in Pi 1.10.0. Pi 1.1.0 skipped this check when metadata was absent.
+When an authorization response carries an `iss` parameter but PiG discovered no authorization server metadata, sign-in fails with an issuer mismatch error before the token request, as in Pi 1.12.0. Pi 1.1.0 skipped this check when metadata was absent.
 
 PiG finds the authorization server through the server's protected resource metadata (RFC 9728) and checks that the authorization server's metadata names the expected issuer (RFC 8414). Some servers advertise the wrong authorization server or none, so sign-in opens a page that does not exist. Set `authServerMetadataUrl` to the metadata document of the right authorization server:
 
@@ -413,7 +413,8 @@ Every MCP call passes through PiG's tool pipeline. Extension `tool_call` and `to
 
 `getAllTools()` reports the annotations declared by each server: `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Permission extensions can use these hints to decide which calls require confirmation (see [Tool exposure](extensions.md)). Resource tools are marked read-only.
 
-## Extensions
+<a id="extensions"></a>
+## Extensions and SDK
 
 ### Add servers from extensions
 
@@ -425,6 +426,10 @@ Changes to enabled state or exposure apply only to the current session. A file-c
 
 An installed extension that registers `/mcp`, such as `pi-mcp-adapter`, replaces the built-in MCP support for sessions. PiG then does not read `mcp.json` or connect its servers in a session, and `/mcp` belongs to the extension. Remove the extension to restore the built-in behavior. To disable built-in MCP support without a replacement, disable `mcp` under Built-in in `pig config`, or set `"extensions": ["-builtin:mcp"]` in [settings](settings.md). `--no-mcp` disables it for one run.
 
-An extension that registers `codemode` or `tool_search` similarly replaces the built-in tool with that name. Shell-level `pig mcp` commands always use the built-in implementation.
+An extension that registers `codemode` or `tool_search` similarly replaces the built-in tool with that name. PiG activates the replacement for MCP servers and waits for the servers its calls need only when it declares `reachesTools` (see [Extensions](extensions.md)). Shell-level `pig mcp` commands always use the built-in implementation.
+
+### Use MCP from the SDK
+
+Go SDK sessions do not load built-in extensions automatically. Register `mcpext.CreateMcpExtension(mcpext.Options{...})` in `DefaultResourceLoaderOptions.ExtensionFactories` when calling `coding.CreateAgentSessionServices` (leaving `Options.Terminal` nil for headless use, or passing `mcptui.Terminal()` when you need the `/mcp` manager UI and tool renderers). Add the built-in `codemode` and `tool-search` extensions too when you need `codemode` or `deferred` servers. See [MCP without a terminal](sdk.md#mcp-without-a-terminal) and `examples/headless/main.go`.
 
 See [upstream Pi's MCP documentation](https://pi.dev/docs/latest/mcp) for the reference implementation.
