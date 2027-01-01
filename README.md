@@ -18,6 +18,8 @@ Call `cli.SetupEmbedding(cli.EmbedProcess{...})` once before starting sessions. 
 
 Use `EmbeddedSession.Crashed` for immediate notification and `cli.SessionCrash` to identify the returned error. `cli.InjectSessionFault` is for tests only. See [the embedding API](coding/cli/embed.go) and [session examples](coding/cli/embed_test.go).
 
+For sessions without a user, `oppi.Extension(oppi.Options{})` from `coding/oppi` in `EmbeddedSession.Extensions` replaces the bash, read, edit and write tools and the system prompt with those of [Oppi](https://github.com/huggingface/oppi). See [D672](docs/additive-features.md#d672-oppis-tools-for-unattended-sessions) for what changes and its limits.
+
 ## Scope
 
 The SDK keeps the TUI, inline extensions, the TypeScript and Node host, MCP, codemode, provider catalog and authentication, settings, skills, session storage and compaction. Node extensions still need a Node runtime. The nested Go extension module supplies types used by the host. The documentation bundle supplies the pages referenced by the system prompt. The JSON value codec in `durable/core/jv` preserves JavaScript serialization behavior.

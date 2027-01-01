@@ -37,3 +37,4 @@ These PiG-only features have no Pi equivalent. This page lists the ones that mat
 | D665 | Opt-in tool argument hooks, partial-argument streaming previews, and Piglet manifest defaults | Extensions can opt tools into ordered PrepareArguments details, lenient validation, intent stripping, and partial-arg previews; Piglets can set default settings, themes, and keybindings. |
 | D670 | Per-session command lookup for extensions that launch pi | --pi-shim=pig lets extensions and tools that launch pi run this PiG binary without installing a system-wide alias. |
 | D671 | Sessions inside an embedding program | a Go program can run many RPC and interactive sessions in its own process, each with its own environment, child processes and terminal. |
+| D672 | Oppi's tools for unattended sessions | a Go program can give a session the tools and the system prompt of Oppi, a Pi extension tuned on the trajectories of a coding-agent leaderboard. |

@@ -2504,3 +2504,27 @@ Locked by: `TestEmbeddedSessionsAreIsolated`, `TestEmbeddedSessionResumesItsTran
 Remove when: upstream offers an SDK entry point that runs RPC and interactive sessions with an environment per session.
 
 Review: pending. The owner has not approved this record.
+
+## D672 Oppi's tools for unattended sessions
+
+Summary: a Go program can give a session the tools and the system prompt of Oppi, a Pi extension tuned on the trajectories of a coding-agent leaderboard.
+
+Audience: author
+
+Stock disposition: inert capability. Nothing loads it unless a program passes `oppi.Extension` in `EmbeddedSession.Extensions`.
+
+What: `oppi.Extension(oppi.Options{})` replaces four tools. `bash` stops a command after 300 seconds unless the call sets `timeout`. A timeout sends SIGINT to the process group and, 2 seconds later, SIGKILL to what is left of the foreground; on Linux a job started with `&` keeps running. Output goes to a file, so a background job can neither block the call nor end on a closed pipe. A result over 12000 bytes keeps a third from the start and the rest from the end, cut between lines, and names the file with the full output. A progress bar drawn with carriage returns shows its last state. `edit` answers with the changed lines and `write` with the number of lines and bytes. All four accept the argument names other harnesses use (`cmd`, `file_path`, `old_string`), and a missing argument is an error that lists every parameter. The system prompt tells the model to work without asking; `KeepSystemPrompt` or a custom system prompt keeps the session's own.
+
+Differences from Oppi (https://github.com/huggingface/oppi): settings are `oppi.Options`, not `OPPI_*` environment variables. Limits count bytes. The session's `shellPath`, `shellCommandPrefix` and `images.autoResize` settings, skills, appended system prompt and project instructions stay in effect. The full output is in the temporary directory of the system, readable by the user only. `read` needs no change, because PiG's image result already names the file.
+
+Limits: a command that opens `/dev/stdout` or `/dev/stderr` again with `>` empties the output file, so the result lacks what was written before; `>&2` and `>>/dev/stderr` do not. On macOS a timeout also kills background jobs that stayed in the process group, and on Windows all of them. The files of cut outputs are not removed.
+
+Why: Pi's bash tool has no default timeout and kills background jobs with the command. Its `edit` and `write` results do not show what changed. An unattended run loses tasks to each of these.
+
+Call-site markers: `coding/oppi/oppi.go` (`Extension`), `internal/codingagent/tools/foreground_shell.go` (`ForegroundShell`).
+
+Locked by: `TestBashReportsOutputAndExitCode`, `TestBashCutsTheMiddleOfLongOutput`, `TestClipAgreesWithTheFileForAnyWindow`, `TestBashTimeoutStopsOnlyTheForeground`, `TestBashDoesNotWaitForBackgroundJobs`, `TestBashAbortKillsTheGroup`, `TestBashRejectsBadArguments`, `TestFileToolsAcceptOtherNamesAndSayWhatTheyDid`, `TestParallelWritesKeepCallOrder` (`coding/oppi`), `TestEmbeddedSessionWithOppi` (`coding/cli`).
+
+Remove when: Pi's own tools have these properties.
+
+Review: pending. The owner has not approved this record.
